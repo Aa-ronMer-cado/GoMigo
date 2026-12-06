@@ -49,6 +49,7 @@ class MeetupMap extends StatefulWidget {
     this.locateDevice = _devicePoint,
     this.locationRequired = false,
     this.showDeviceMarker = true,
+    this.enableFollow = false,
   });
 
   final LatLng center;
@@ -61,6 +62,7 @@ class MeetupMap extends StatefulWidget {
   final Future<LatLng> Function(bool requestPermission) locateDevice;
   final bool locationRequired;
   final bool showDeviceMarker;
+  final bool enableFollow;
 
   @override
   State<MeetupMap> createState() => _MeetupMapState();
@@ -74,6 +76,7 @@ class _MeetupMapState extends State<MeetupMap> with WidgetsBindingObserver {
   bool _ready = false;
   bool _locating = false;
   bool _foreground = true;
+  bool _following = false;
   LatLng? _currentPosition;
   DeviceLocationException? _locationError;
 
@@ -124,11 +127,13 @@ class _MeetupMapState extends State<MeetupMap> with WidgetsBindingObserver {
         _currentPosition = point;
         _locationError = null;
       });
-      if (recenter) _controller.move(point, _controller.camera.zoom);
+      if (recenter || _following)
+        _controller.move(point, _controller.camera.zoom);
     } on DeviceLocationException catch (error) {
       if (mounted) {
         setState(() {
           _currentPosition = null;
+          _following = false;
           // Android may report a permanent denial only after asking.
           final waitingForSettings =
               !requestPermission &&
@@ -141,6 +146,7 @@ class _MeetupMapState extends State<MeetupMap> with WidgetsBindingObserver {
       if (mounted) {
         setState(() {
           _currentPosition = null;
+          _following = false;
           _locationError = const DeviceLocationException(
             'Location is unavailable. Check your device settings and try again.',
           );
@@ -185,14 +191,20 @@ class _MeetupMapState extends State<MeetupMap> with WidgetsBindingObserver {
                     flags: InteractiveFlag.all & ~InteractiveFlag.rotate,
                   ),
                   onTap: (_, point) => widget.onPointSelected?.call(point),
+                  onPositionChanged: (_, gesture) {
+                    if (gesture && _following)
+                      setState(() => _following = false);
+                  },
                   onMapReady: () {
                     _ready = true;
                     WidgetsBinding.instance.addPostFrameCallback((_) {
                       if (mounted) {
                         unawaited(
                           _locate(
-                            recenter: true,
-                            requestPermission: !widget.locationRequired,
+                            recenter: !widget.enableFollow,
+                            requestPermission:
+                                !widget.locationRequired &&
+                                !widget.enableFollow,
                           ),
                         );
                       }
@@ -236,13 +248,37 @@ class _MeetupMapState extends State<MeetupMap> with WidgetsBindingObserver {
                         ),
                       ),
                     ),
-                  SimpleAttributionWidget(
-                    source: const Text('OpenStreetMap contributors'),
-                    onTap: () async => launchUrl(
-                      Uri.https('www.openstreetmap.org', '/copyright'),
-                      mode: LaunchMode.externalApplication,
+                  if (widget.enableFollow)
+                    Align(
+                      alignment: Alignment.bottomRight,
+                      child: Material(
+                        color: Colors.white,
+                        child: InkWell(
+                          onTap: () => launchUrl(
+                            Uri.https('www.openstreetmap.org', '/copyright'),
+                            mode: LaunchMode.externalApplication,
+                          ),
+                          child: const Padding(
+                            padding: EdgeInsets.symmetric(
+                              horizontal: 6,
+                              vertical: 2,
+                            ),
+                            child: Text(
+                              '\u00a9 OpenStreetMap contributors',
+                              style: TextStyle(fontSize: 11),
+                            ),
+                          ),
+                        ),
+                      ),
+                    )
+                  else
+                    SimpleAttributionWidget(
+                      source: const Text('OpenStreetMap contributors'),
+                      onTap: () async => launchUrl(
+                        Uri.https('www.openstreetmap.org', '/copyright'),
+                        mode: LaunchMode.externalApplication,
+                      ),
                     ),
-                  ),
                   Positioned(
                     top: widget.locationControlsTop,
                     right: 10,
@@ -250,13 +286,31 @@ class _MeetupMapState extends State<MeetupMap> with WidgetsBindingObserver {
                       color: Colors.white,
                       shape: const CircleBorder(),
                       child: IconButton(
-                        tooltip: 'Recenter on your current location',
+                        tooltip: widget.enableFollow
+                            ? (_following
+                                  ? 'Stop following your location'
+                                  : 'Follow your location')
+                            : 'Recenter on your current location',
+                        isSelected: widget.enableFollow ? _following : null,
+                        style: IconButton.styleFrom(
+                          backgroundColor: _following
+                              ? const Color(0xFFC6D4AE)
+                              : null,
+                        ),
                         onPressed: _locating
                             ? null
-                            : () => _locate(
-                                recenter: true,
-                                requestPermission: true,
-                              ),
+                            : () {
+                                if (widget.enableFollow) {
+                                  setState(() => _following = !_following);
+                                  if (!_following) return;
+                                }
+                                unawaited(
+                                  _locate(
+                                    recenter: !widget.enableFollow,
+                                    requestPermission: true,
+                                  ),
+                                );
+                              },
                         icon: _locating
                             ? const SizedBox.square(
                                 dimension: 20,

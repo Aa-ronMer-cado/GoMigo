@@ -25,6 +25,7 @@ class _TestRepository extends BookingRepository {
       );
 
   ({String id, String amigo, int rating, String text})? submitted;
+  String status = 'declined';
 
   @override
   Future<BookingRow?> review(String id) async => null;
@@ -41,7 +42,7 @@ class _TestRepository extends BookingRepository {
 
   @override
   Stream<List<BookingRow>> watch(String id) => Stream.value([
-    {'id': id, 'status': 'declined'},
+    {'id': id, 'status': status},
   ]);
 }
 
@@ -77,6 +78,39 @@ void main() {
     expect(find.byType(TextField), findsNothing);
     expect(find.text('Simulate Amigo reply'), findsNothing);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('plus adds the booked meeting point to an unsent chat draft', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(402, 874));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    repository.status = 'accepted';
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: goMigoTheme(),
+        home: ChatScreen(
+          repository: repository,
+          booking: {..._booking, 'meeting_label': 'Town plaza'},
+          amigo: {..._amigo, 'available': true},
+          demoEnabled: false,
+        ),
+      ),
+    );
+    await tester.pump();
+    final sendButton = find.byWidgetPredicate(
+      (widget) => widget is IconButton && widget.tooltip == 'Send message',
+    );
+    expect(tester.widget<IconButton>(sendButton).onPressed, isNull);
+    await tester.enterText(find.byType(TextField), 'See you at');
+    await tester.tap(find.byTooltip('Add meeting point to message'));
+    await tester.pump();
+    expect(find.text('See you at Town plaza'), findsOneWidget);
+    expect(tester.widget<IconButton>(sendButton).onPressed, isNotNull);
+    expect(find.text('Available'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(minutes: 1));
   });
 
   testWidgets('trip review requires a star and accepts an empty comment', (

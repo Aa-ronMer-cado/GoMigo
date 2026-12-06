@@ -13,12 +13,14 @@ class ChatScreen extends StatefulWidget {
     required this.booking,
     required this.amigo,
     required this.demoEnabled,
+    this.bottomNavigationBar,
   });
 
   final BookingRepository repository;
   final BookingRow booking;
   final BookingRow amigo;
   final bool demoEnabled;
+  final Widget? bottomNavigationBar;
 
   @override
   State<ChatScreen> createState() => _ChatScreenState();
@@ -89,13 +91,19 @@ class _ChatScreenState extends State<ChatScreen> {
   Widget build(BuildContext context) {
     final amigo = widget.amigo;
     final demo = widget.demoEnabled && amigo['is_test'] == true;
+    final available = amigo['available'] == true;
     return Scaffold(
-      backgroundColor: const Color(0xFFFAF6F1),
+      backgroundColor: const Color(0xFFFDF9F6),
+      bottomNavigationBar: MediaQuery.viewInsetsOf(context).bottom == 0
+          ? widget.bottomNavigationBar
+          : null,
       appBar: AppBar(
-        toolbarHeight: 80,
-        titleSpacing: 4,
+        toolbarHeight: 80.4,
+        leadingWidth: 54,
+        titleSpacing: 0,
         elevation: 0,
-        backgroundColor: const Color(0xFFEBDED3),
+        scrolledUnderElevation: 0,
+        backgroundColor: const Color(0xFFEBDDD2),
         foregroundColor: travelerInk,
         leading: IconButton(
           tooltip: MaterialLocalizations.of(context).backButtonTooltip,
@@ -104,10 +112,25 @@ class _ChatScreenState extends State<ChatScreen> {
         ),
         title: Row(
           children: [
-            AmigoPhoto(amigo, width: 63, height: 63, radius: 40),
-            const SizedBox(width: 20),
+            Stack(
+              children: [
+                AmigoPhoto(amigo, width: 63, height: 63, radius: 40),
+                if (available)
+                  const Positioned(
+                    right: 0,
+                    bottom: 8,
+                    child: TravelerAsset(
+                      'chat_available',
+                      size: 16,
+                      height: 15,
+                    ),
+                  ),
+              ],
+            ),
+            const SizedBox(width: 13),
             Expanded(
               child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
@@ -115,15 +138,26 @@ class _ChatScreenState extends State<ChatScreen> {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
-                      fontSize: 18,
+                      fontFamily: 'Nunito Sans',
+                      fontSize: 18.09,
+                      color: travelerInk,
                       fontWeight: FontWeight.w900,
                     ),
                   ),
+                  const SizedBox(height: 3),
                   Text(
-                    demo ? 'Demo booking chat' : 'Booking chat',
+                    demo
+                        ? 'Demo booking chat'
+                        : available
+                        ? 'Available'
+                        : 'Booking chat',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w400,
+                      fontFamily: 'Nunito Sans',
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w200,
+                      color: travelerInk,
                     ),
                   ),
                 ],
@@ -221,17 +255,35 @@ class _ChatScreenState extends State<ChatScreen> {
   }
 
   Widget _buildComposer() => Padding(
-    padding: const EdgeInsets.fromLTRB(24, 8, 24, 24),
+    padding: EdgeInsets.fromLTRB(
+      24,
+      8,
+      24,
+      MediaQuery.viewInsetsOf(context).bottom > 0 ? 8 : 41,
+    ),
     child: DecoratedBox(
       decoration: BoxDecoration(
         color: Colors.white,
-        border: Border.all(color: travelerBorder),
+        border: Border.all(color: travelerBorder.withValues(alpha: .7)),
         borderRadius: BorderRadius.circular(22),
       ),
       child: ConstrainedBox(
         constraints: const BoxConstraints(minHeight: 62),
         child: Row(
           children: [
+            IconButton(
+              tooltip: 'Add meeting point to message',
+              constraints: const BoxConstraints(minWidth: 44, minHeight: 48),
+              padding: EdgeInsets.zero,
+              icon: const TravelerAsset('chat_plus', size: 20),
+              onPressed:
+                  _sending ||
+                      (widget.booking['meeting_label'] as String? ?? '')
+                          .trim()
+                          .isEmpty
+                  ? null
+                  : _addMeetingPoint,
+            ),
             Expanded(
               child: TextField(
                 controller: _composer,
@@ -240,10 +292,19 @@ class _ChatScreenState extends State<ChatScreen> {
                 maxLines: 4,
                 maxLength: 2000,
                 textCapitalization: TextCapitalization.sentences,
+                style: const TextStyle(
+                  fontSize: 13,
+                  fontFamily: 'Nunito Sans',
+                  color: travelerInk,
+                ),
                 decoration: const InputDecoration(
                   hintText: 'Type a message…',
                   border: InputBorder.none,
-                  contentPadding: EdgeInsets.fromLTRB(16, 14, 4, 14),
+                  contentPadding: EdgeInsets.symmetric(vertical: 14),
+                  hintStyle: TextStyle(
+                    fontWeight: FontWeight.w700,
+                    color: Color(0xFF2F2F2F),
+                  ),
                   counterText: '',
                 ),
               ),
@@ -252,29 +313,41 @@ class _ChatScreenState extends State<ChatScreen> {
               listenable: _composer,
               builder: (context, _) => IconButton(
                 tooltip: 'Send message',
+                constraints: const BoxConstraints(minWidth: 44, minHeight: 48),
+                padding: EdgeInsets.zero,
                 icon: _sending
                     ? const SizedBox.square(
                         dimension: 20,
                         child: CircularProgressIndicator(strokeWidth: 2),
                       )
-                    : TravelerAsset(
-                        'chat_send',
-                        size: 20,
-                        color: _composer.text.trim().isEmpty
-                            ? Colors.black38
-                            : null,
-                      ),
+                    : const TravelerAsset('chat_send', size: 20),
                 onPressed: _sending || _composer.text.trim().isEmpty
                     ? null
                     : _send,
               ),
             ),
-            const SizedBox(width: 4),
           ],
         ),
       ),
     ),
   );
+
+  void _addMeetingPoint() {
+    final text = (widget.booking['meeting_label'] as String).trim();
+    final current = _composer.text;
+    final draft = current.trim().isEmpty ? text : '$current $text';
+    if (draft.characters.length > 2000) {
+      notifyTraveler(
+        context,
+        'Your message can contain up to 2,000 characters.',
+      );
+      return;
+    }
+    _composer.value = TextEditingValue(
+      text: draft,
+      selection: TextSelection.collapsed(offset: draft.length),
+    );
+  }
 
   Widget _message(BookingRow row) {
     final mine = row['sender_id'] == _userId;
