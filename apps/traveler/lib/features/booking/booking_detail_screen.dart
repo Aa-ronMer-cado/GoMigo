@@ -11,6 +11,7 @@ import '../discovery/amigo_photo.dart';
 import '../meetup/meetup_screen.dart';
 import '../payments/test_payment_repository.dart';
 import 'booking_repository.dart';
+import 'booking_status_view.dart';
 import 'review_screen.dart';
 
 class BookingDetailScreen extends StatefulWidget {
@@ -19,10 +20,14 @@ class BookingDetailScreen extends StatefulWidget {
     required this.repository,
     required this.booking,
     required this.amigo,
+    this.routeNavigation,
+    this.onFindAmigo,
   });
   final BookingRepository repository;
   final BookingRow booking;
   final BookingRow amigo;
+  final Widget Function(int)? routeNavigation;
+  final VoidCallback? onFindAmigo;
 
   @override
   State<BookingDetailScreen> createState() => _BookingDetailScreenState();
@@ -175,6 +180,235 @@ class _BookingDetailScreenState extends State<BookingDetailScreen>
       final canOpenCheckout = payment == 'pending' && _checkout != null;
       final start = DateTime.parse(_booking['starts_at'] as String);
       final end = DateTime.parse(_booking['ends_at'] as String);
+      final details = <Widget>[
+        if (status != 'declined')
+          TravelerCard(
+            child: Row(
+              children: [
+                AmigoPhoto(widget.amigo, width: 68, height: 68, radius: 34),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        widget.amigo['display_name'] as String? ?? 'Amigo',
+                        style: const TextStyle(
+                          fontSize: 19,
+                          fontWeight: FontWeight.w900,
+                          color: travelerInk,
+                        ),
+                      ),
+                      Text(statusLabel(status)),
+                      if (widget.amigo['is_test'] == true)
+                        const Text('Demo booking'),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        const SizedBox(height: 12),
+        TravelerCard(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text('Starts ${_schedule(start)}'),
+              Text('Ends ${_schedule(end)}'),
+              const SizedBox(height: 8),
+              Text(_booking['meeting_label'] as String),
+              if ((_booking['notes'] as String? ?? '').isNotEmpty)
+                Text(_booking['notes'] as String),
+              if (_booking['decline_reason'] case final String reason)
+                Text(reason),
+              const Divider(),
+              Text('Amigo time  ${pesos(_booking['subtotal_centavos'])}'),
+              Text('Service fee  ${pesos(_booking['fee_centavos'])}'),
+              Text(
+                'Total  ${pesos(_booking['total_centavos'])}',
+                style: const TextStyle(fontWeight: FontWeight.w900),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 12),
+        FutureBuilder(
+          future: _demo,
+          builder: (context, demo) {
+            if (demo.data != true || status != 'pending')
+              return const SizedBox.shrink();
+            return TravelerCard(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const Text('Demo only · Simulated Amigo response'),
+                  Wrap(
+                    spacing: 12,
+                    children: [
+                      TextButton(
+                        onPressed: _busy
+                            ? null
+                            : () => _run(
+                                () => widget.repository.action(
+                                  'simulate_amigo_response',
+                                  _id,
+                                  {'p_decision': 'accepted', 'p_reason': null},
+                                ),
+                              ),
+                        child: const Text('Simulate acceptance'),
+                      ),
+                      TextButton(
+                        onPressed: _busy
+                            ? null
+                            : () => _run(
+                                () => widget.repository
+                                    .action('simulate_amigo_response', _id, {
+                                      'p_decision': 'declined',
+                                      'p_reason':
+                                          'Simulated decline for this demo.',
+                                    }),
+                              ),
+                        child: const Text('Simulate decline'),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            );
+          },
+        ),
+        if (status == 'pending' || status == 'accepted')
+          TravelerCard(
+            child: BookingLocationConsent(booking: _booking, amigoView: false),
+          ),
+        if (status == 'accepted') ...[
+          Text(
+            'Test payment · ${statusLabel(payment)}',
+            style: const TextStyle(fontWeight: FontWeight.bold),
+          ),
+          if (payment != 'paid' &&
+              (start.isAfter(_now) || payment == 'pending')) ...[
+            if (end.isAfter(_now))
+              TravelerButton(
+                canOpenCheckout
+                    ? 'Continue to test checkout'
+                    : 'Prepare test checkout',
+                _busy
+                    ? null
+                    : canOpenCheckout
+                    ? _openCheckout
+                    : () => _payment('open'),
+              ),
+            Wrap(
+              spacing: 8,
+              children: [
+                TextButton(
+                  onPressed: _busy ? null : () => _payment('status'),
+                  child: const Text('Refresh payment'),
+                ),
+                if (payment == 'pending')
+                  TextButton(
+                    onPressed: _busy ? null : () => _payment('cancel'),
+                    child: const Text('Cancel test checkout'),
+                  ),
+              ],
+            ),
+          ],
+          if (payment == 'paid') _sessionControls(start, end),
+        ],
+        if (status == 'accepted' || status == 'completed') ...[
+          const SizedBox(height: 8),
+          FutureBuilder(
+            future: _demo,
+            builder: (context, demo) => OutlinedButton(
+              onPressed: () => _open(
+                ChatScreen(
+                  repository: widget.repository,
+                  booking: _booking,
+                  amigo: widget.amigo,
+                  demoEnabled: demo.data == true,
+                  bottomNavigationBar: widget.routeNavigation?.call(3),
+                ),
+              ),
+              child: const Text('Open chat'),
+            ),
+          ),
+          OutlinedButton(
+            onPressed: () => _open(
+              MeetupScreen(
+                routeNavigation: widget.routeNavigation,
+                client: widget.repository.client,
+                booking: _booking,
+                amigo: widget.amigo,
+              ),
+            ),
+            child: Text(
+              status == 'completed' ? 'View recorded route' : 'Meetup map',
+            ),
+          ),
+        ],
+        if (status == 'completed') ...[
+          StreamBuilder(
+            stream: _session,
+            builder: (context, snapshot) {
+              final session = snapshot.data?.firstOrNull;
+              if (session == null) return const SizedBox.shrink();
+              final actualStart = DateTime.parse(
+                session['started_at'] as String,
+              );
+              final actualEnd = DateTime.tryParse(
+                session['ended_at'] as String? ?? '',
+              );
+              return TravelerCard(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text('Started ${_schedule(actualStart)}'),
+                    if (actualEnd != null)
+                      Text('Ended ${_schedule(actualEnd)}'),
+                  ],
+                ),
+              );
+            },
+          ),
+          TravelerButton(
+            'Rating and review',
+            () => _open(
+              ReviewScreen(
+                repository: widget.repository,
+                booking: _booking,
+                amigo: widget.amigo,
+              ),
+            ),
+          ),
+        ],
+        if ((status == 'pending' || status == 'accepted') &&
+            (payment == 'unpaid' ||
+                payment == 'cancelled' ||
+                payment == 'failed'))
+          TextButton(
+            onPressed: _busy
+                ? null
+                : () => _confirm(
+                    'Cancel this booking?',
+                    'Cancel booking',
+                    'cancel_booking',
+                  ),
+            child: const Text('Cancel booking'),
+          ),
+      ];
+      if (status == 'pending' || status == 'declined') {
+        return BookingStatusView(
+          booking: _booking,
+          amigo: widget.amigo,
+          repository: widget.repository,
+          details: details,
+          onFindAmigo: widget.onFindAmigo ?? () => Navigator.maybePop(context),
+          onRetry: snapshot.hasError
+              ? () => setState(() => _updates = widget.repository.watch(_id))
+              : null,
+        );
+      }
       return Scaffold(
         appBar: travelerHeader(
           status == 'completed' ? 'Trip Complete' : 'Booking',
@@ -188,258 +422,7 @@ class _BookingDetailScreenState extends State<BookingDetailScreen>
                 onRetry: () =>
                     setState(() => _updates = widget.repository.watch(_id)),
               ),
-            if (status == 'pending' || status == 'declined') ...[
-              Image.asset(
-                'assets/figma/booking_$status.png',
-                height: 220,
-                fit: BoxFit.contain,
-                excludeFromSemantics: true,
-              ),
-              const SizedBox(height: 14),
-              Text(
-                status == 'pending' ? 'Holding your spot…' : 'Booking declined',
-                textAlign: TextAlign.center,
-                style: const TextStyle(
-                  fontSize: 27,
-                  fontWeight: FontWeight.w900,
-                  color: travelerInk,
-                ),
-              ),
-              const SizedBox(height: 14),
-            ],
-            if (status == 'pending') ...[
-              const TravelerCard(
-                child: Row(
-                  children: [
-                    TravelerAsset('booking_pending_clock', size: 20),
-                    SizedBox(width: 10),
-                    Expanded(child: Text('Waiting for your Amigo to confirm.')),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 12),
-            ],
-            TravelerCard(
-              child: Row(
-                children: [
-                  AmigoPhoto(widget.amigo, width: 68, height: 68, radius: 34),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          widget.amigo['display_name'] as String? ?? 'Amigo',
-                          style: const TextStyle(
-                            fontSize: 19,
-                            fontWeight: FontWeight.w900,
-                            color: travelerInk,
-                          ),
-                        ),
-                        Text(statusLabel(status)),
-                        if (widget.amigo['is_test'] == true)
-                          const Text('Demo booking'),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 12),
-            TravelerCard(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Text('Starts ${_schedule(start)}'),
-                  Text('Ends ${_schedule(end)}'),
-                  const SizedBox(height: 8),
-                  Text(_booking['meeting_label'] as String),
-                  if ((_booking['notes'] as String? ?? '').isNotEmpty)
-                    Text(_booking['notes'] as String),
-                  if (_booking['decline_reason'] case final String reason)
-                    Text(reason),
-                  const Divider(),
-                  Text('Amigo time  ${pesos(_booking['subtotal_centavos'])}'),
-                  Text('Service fee  ${pesos(_booking['fee_centavos'])}'),
-                  Text(
-                    'Total  ${pesos(_booking['total_centavos'])}',
-                    style: const TextStyle(fontWeight: FontWeight.w900),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 12),
-            FutureBuilder(
-              future: _demo,
-              builder: (context, demo) {
-                if (demo.data != true || status != 'pending')
-                  return const SizedBox.shrink();
-                return TravelerCard(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      const Text('Demo only · Simulated Amigo response'),
-                      Wrap(
-                        spacing: 12,
-                        children: [
-                          TextButton(
-                            onPressed: _busy
-                                ? null
-                                : () => _run(
-                                    () => widget.repository.action(
-                                      'simulate_amigo_response',
-                                      _id,
-                                      {
-                                        'p_decision': 'accepted',
-                                        'p_reason': null,
-                                      },
-                                    ),
-                                  ),
-                            child: const Text('Simulate acceptance'),
-                          ),
-                          TextButton(
-                            onPressed: _busy
-                                ? null
-                                : () => _run(
-                                    () => widget.repository.action(
-                                      'simulate_amigo_response',
-                                      _id,
-                                      {
-                                        'p_decision': 'declined',
-                                        'p_reason':
-                                            'Simulated decline for this demo.',
-                                      },
-                                    ),
-                                  ),
-                            child: const Text('Simulate decline'),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-                );
-              },
-            ),
-            if (status == 'pending' || status == 'accepted')
-              TravelerCard(
-                child: BookingLocationConsent(
-                  booking: _booking,
-                  amigoView: false,
-                ),
-              ),
-            if (status == 'accepted') ...[
-              Text(
-                'Test payment · ${statusLabel(payment)}',
-                style: const TextStyle(fontWeight: FontWeight.bold),
-              ),
-              if (payment != 'paid' &&
-                  (start.isAfter(_now) || payment == 'pending')) ...[
-                if (end.isAfter(_now))
-                  TravelerButton(
-                    canOpenCheckout
-                        ? 'Continue to test checkout'
-                        : 'Prepare test checkout',
-                    _busy
-                        ? null
-                        : canOpenCheckout
-                        ? _openCheckout
-                        : () => _payment('open'),
-                  ),
-                Wrap(
-                  spacing: 8,
-                  children: [
-                    TextButton(
-                      onPressed: _busy ? null : () => _payment('status'),
-                      child: const Text('Refresh payment'),
-                    ),
-                    if (payment == 'pending')
-                      TextButton(
-                        onPressed: _busy ? null : () => _payment('cancel'),
-                        child: const Text('Cancel test checkout'),
-                      ),
-                  ],
-                ),
-              ],
-              if (payment == 'paid') _sessionControls(start, end),
-            ],
-            if (status == 'accepted' || status == 'completed') ...[
-              const SizedBox(height: 8),
-              FutureBuilder(
-                future: _demo,
-                builder: (context, demo) => OutlinedButton(
-                  onPressed: () => _open(
-                    ChatScreen(
-                      repository: widget.repository,
-                      booking: _booking,
-                      amigo: widget.amigo,
-                      demoEnabled: demo.data == true,
-                    ),
-                  ),
-                  child: const Text('Open chat'),
-                ),
-              ),
-              OutlinedButton(
-                onPressed: () => _open(
-                  MeetupScreen(
-                    client: widget.repository.client,
-                    booking: _booking,
-                    amigo: widget.amigo,
-                  ),
-                ),
-                child: Text(
-                  status == 'completed' ? 'View recorded route' : 'Meetup map',
-                ),
-              ),
-            ],
-            if (status == 'completed') ...[
-              StreamBuilder(
-                stream: _session,
-                builder: (context, snapshot) {
-                  final session = snapshot.data?.firstOrNull;
-                  if (session == null) return const SizedBox.shrink();
-                  final actualStart = DateTime.parse(
-                    session['started_at'] as String,
-                  );
-                  final actualEnd = DateTime.tryParse(
-                    session['ended_at'] as String? ?? '',
-                  );
-                  return TravelerCard(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Text('Started ${_schedule(actualStart)}'),
-                        if (actualEnd != null)
-                          Text('Ended ${_schedule(actualEnd)}'),
-                      ],
-                    ),
-                  );
-                },
-              ),
-              TravelerButton(
-                'Rating and review',
-                () => _open(
-                  ReviewScreen(
-                    repository: widget.repository,
-                    booking: _booking,
-                    amigo: widget.amigo,
-                  ),
-                ),
-              ),
-            ],
-            if ((status == 'pending' || status == 'accepted') &&
-                (payment == 'unpaid' ||
-                    payment == 'cancelled' ||
-                    payment == 'failed'))
-              TextButton(
-                onPressed: _busy
-                    ? null
-                    : () => _confirm(
-                        'Cancel this booking?',
-                        'Cancel booking',
-                        'cancel_booking',
-                      ),
-                child: const Text('Cancel booking'),
-              ),
+            ...details,
           ],
         ),
       );

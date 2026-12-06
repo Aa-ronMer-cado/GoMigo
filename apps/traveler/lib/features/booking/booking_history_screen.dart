@@ -11,9 +11,13 @@ class BookingHistoryScreen extends StatefulWidget {
     super.key,
     required this.repository,
     this.messages = false,
+    this.routeNavigation,
+    this.onFindAmigo,
   });
   final BookingRepository repository;
   final bool messages;
+  final Widget Function(int)? routeNavigation;
+  final VoidCallback? onFindAmigo;
 
   @override
   State<BookingHistoryScreen> createState() => _BookingHistoryScreenState();
@@ -51,8 +55,11 @@ class _BookingHistoryScreenState extends State<BookingHistoryScreen> {
                 booking: booking,
                 amigo: amigo,
                 demoEnabled: demo && amigo['is_test'] == true,
+                bottomNavigationBar: widget.routeNavigation?.call(3),
               )
             : BookingDetailScreen(
+                routeNavigation: widget.routeNavigation,
+                onFindAmigo: widget.onFindAmigo,
                 repository: widget.repository,
                 booking: booking,
                 amigo: amigo,
@@ -211,30 +218,33 @@ class _BookingHistoryScreenState extends State<BookingHistoryScreen> {
       padding: const EdgeInsets.only(bottom: 10),
       child: TravelerCard(
         padding: EdgeInsets.zero,
-        child: ListTile(
-          leading: AmigoPhoto(amigo, width: 46, height: 46, radius: 24),
-          title: Text(
-            amigo['display_name'] as String,
-            style: const TextStyle(
-              color: travelerInk,
-              fontWeight: FontWeight.w900,
-            ),
-          ),
-          subtitle: Text(
-            '$dateLabel · ${TimeOfDay.fromDateTime(date).format(context)} PHT\n${booking['meeting_label']}',
-          ),
-          isThreeLine: true,
-          trailing: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              Text(
-                statusLabel(booking['status'] as String),
-                style: const TextStyle(fontSize: 12),
+        child: Material(
+          type: MaterialType.transparency,
+          child: ListTile(
+            leading: AmigoPhoto(amigo, width: 46, height: 46, radius: 24),
+            title: Text(
+              amigo['display_name'] as String,
+              style: const TextStyle(
+                color: travelerInk,
+                fontWeight: FontWeight.w900,
               ),
-            ],
+            ),
+            subtitle: Text(
+              '$dateLabel · ${TimeOfDay.fromDateTime(date).format(context)} PHT\n${booking['meeting_label']}',
+            ),
+            isThreeLine: true,
+            trailing: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                Text(
+                  statusLabel(booking['status'] as String),
+                  style: const TextStyle(fontSize: 12),
+                ),
+              ],
+            ),
+            onTap: () => _open(booking, amigo),
           ),
-          onTap: () => _open(booking, amigo),
         ),
       ),
     );

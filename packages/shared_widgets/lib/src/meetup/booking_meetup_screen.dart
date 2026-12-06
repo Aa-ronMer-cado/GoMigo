@@ -25,6 +25,7 @@ class BookingMeetupScreen extends StatefulWidget {
     this.showSessionFirst = false,
     this.onChat,
     this.navigation,
+    this.arrivalLayout,
   });
 
   final SupabaseClient client;
@@ -42,6 +43,14 @@ class BookingMeetupScreen extends StatefulWidget {
   final bool showSessionFirst;
   final VoidCallback? onChat;
   final Widget? navigation;
+  final Widget Function(
+    Map<String, dynamic> booking,
+    Widget map,
+    double availableHeight,
+    VoidCallback stopRecording,
+    VoidCallback openTracking,
+  )?
+  arrivalLayout;
 
   @override
   State<BookingMeetupScreen> createState() => _BookingMeetupScreenState();
@@ -472,6 +481,9 @@ class _BookingMeetupScreenState extends State<BookingMeetupScreen>
     );
     final routes = _routes();
     final controls = widget.tripControls?.call(_booking, _session, _refresh);
+    final arrival = _booking['status'] == 'accepted'
+        ? widget.arrivalLayout
+        : null;
     return Scaffold(
       appBar: widget.header(completed ? 'Trip route' : 'Meetup map'),
       bottomNavigationBar: widget.navigation,
@@ -482,13 +494,31 @@ class _BookingMeetupScreenState extends State<BookingMeetupScreen>
             : LayoutBuilder(
                 builder: (context, constraints) => ListView(
                   controller: _scrollController,
-                  padding: const EdgeInsets.all(16),
+                  padding: arrival == null
+                      ? const EdgeInsets.all(16)
+                      : EdgeInsets.zero,
                   children: [
                     if (widget.showSessionFirst && controls != null) controls,
-                    _mapSurface(context, constraints, meeting, routes),
+                    if (arrival != null)
+                      arrival(
+                        _booking,
+                        _map(meeting, routes, follow: true),
+                        constraints.maxHeight,
+                        _stop,
+                        () => _scrollController.animateTo(
+                          _scrollController.position.maxScrollExtent,
+                          duration: const Duration(milliseconds: 300),
+                          curve: Curves.easeOut,
+                        ),
+                      )
+                    else
+                      _mapSurface(context, constraints, meeting, routes),
                     const SizedBox(height: 12),
-                    if (!widget.amigoView || !_useMapOverlays(context))
+                    if (arrival == null &&
+                        (!widget.amigoView || !_useMapOverlays(context)))
                       _summary(context, meeting, routes),
+                    if (arrival != null && routes.isNotEmpty)
+                      _showRouteButton(meeting, routes),
                     if (!widget.showSessionFirst && controls != null) controls,
                     if (_dataMessage case final message?)
                       _MeetupError(
@@ -497,7 +527,12 @@ class _BookingMeetupScreenState extends State<BookingMeetupScreen>
                       ),
                     if (!completed) ...[
                       const SizedBox(height: 12),
-                      _trackingControls(),
+                      Padding(
+                        padding: arrival == null
+                            ? EdgeInsets.zero
+                            : const EdgeInsets.fromLTRB(16, 0, 16, 16),
+                        child: _trackingControls(),
+                      ),
                     ],
                   ],
                 ),
@@ -516,23 +551,7 @@ class _BookingMeetupScreenState extends State<BookingMeetupScreen>
     LatLng meeting,
     List<Polyline> routes,
   ) {
-    final map = MeetupMap(
-      center: meeting,
-      controller: _mapController,
-      markers: _markers(meeting),
-      showDeviceMarker: !_showsSharedSelf,
-      routes: routes,
-      locationRequired: widget.amigoView && _booking['status'] == 'accepted',
-      locationControlsTop:
-          widget.amigoView &&
-              _session == null &&
-              _booking['status'] == 'accepted'
-          ? 115
-          : 10,
-      userAgentPackageName: widget.amigoView
-          ? 'com.gomigo.amigo'
-          : 'com.gomigo.traveler',
-    );
+    final map = _map(meeting, routes);
     final withOverlays = widget.amigoView && _useMapOverlays(context);
     final height = withOverlays
         ? (constraints.maxHeight * .8).clamp(460.0, 650.0)
@@ -568,6 +587,27 @@ class _BookingMeetupScreenState extends State<BookingMeetupScreen>
           : map,
     );
   }
+
+  Widget _map(LatLng meeting, List<Polyline> routes, {bool follow = false}) =>
+      MeetupMap(
+        enableFollow: follow,
+        center: meeting,
+        controller: _mapController,
+        markers: _markers(meeting),
+        showDeviceMarker: !_showsSharedSelf,
+        routes: routes,
+        locationRequired: widget.amigoView && _booking['status'] == 'accepted',
+        locationControlsTop: follow
+            ? 120
+            : widget.amigoView &&
+                  _session == null &&
+                  _booking['status'] == 'accepted'
+            ? 115
+            : 10,
+        userAgentPackageName: widget.amigoView
+            ? 'com.gomigo.amigo'
+            : 'com.gomigo.traveler',
+      );
 
   Widget _summary(BuildContext context, LatLng meeting, List<Polyline> routes) {
     final localizations = MaterialLocalizations.of(context);
@@ -641,56 +681,62 @@ class _BookingMeetupScreenState extends State<BookingMeetupScreen>
               _loaded &&
               _routePoints.isEmpty)
             const Text('No route was recorded for this trip.'),
-          if (routes.isNotEmpty)
-            TextButton.icon(
-              onPressed: () => _mapController.fitCamera(
-                CameraFit.coordinates(
-                  coordinates: [
-                    meeting,
-                    for (final route in routes) ...route.points,
-                  ],
-                  padding: const EdgeInsets.all(48),
-                  maxZoom: 16,
-                ),
-              ),
-              icon: const Icon(Icons.route),
-              label: const Text('Show recorded route'),
-            ),
+          if (routes.isNotEmpty) _showRouteButton(meeting, routes),
         ],
       ),
     );
   }
 
+  Widget _showRouteButton(LatLng meeting, List<Polyline> routes) =>
+      TextButton.icon(
+        onPressed: () => _mapController.fitCamera(
+          CameraFit.coordinates(
+            coordinates: [meeting, for (final route in routes) ...route.points],
+            padding: const EdgeInsets.all(48),
+            maxZoom: 16,
+          ),
+        ),
+        icon: const Icon(Icons.route),
+        label: const Text('Show recorded route'),
+      );
+
   Widget _trackingControls() => _MeetupCard(
     padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        if (!_loaded && _refreshing) const LinearProgressIndicator(),
-        if (_loaded && _available)
-          BookingLocationConsent(
-            booking: _booking,
-            amigoView: widget.amigoView,
+    child: Material(
+      type: MaterialType.transparency,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (!_loaded && _refreshing) const LinearProgressIndicator(),
+          if (_loaded && _available)
+            BookingLocationConsent(
+              booking: _booking,
+              amigoView: widget.amigoView,
+            ),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: Text(
+              widget.arrivalLayout == null
+                  ? 'Record my trip route'
+                  : 'Trip route',
+            ),
+            subtitle: Text(
+              _canRecord
+                  ? 'Saves your route to trip history while this map is open.'
+                  : 'Available during an active session.',
+            ),
+            value: _recording,
+            onChanged: _enabling || !_canRecord ? null : _toggleRecording,
           ),
-        SwitchListTile(
-          contentPadding: EdgeInsets.zero,
-          title: const Text('Record my trip route'),
-          subtitle: Text(
-            _canRecord
-                ? 'Saves your route to trip history while this map is open.'
-                : 'Available during an active session.',
-          ),
-          value: _recording,
-          onChanged: _enabling || !_canRecord ? null : _toggleRecording,
-        ),
-        if (_enabling) const LinearProgressIndicator(),
-        if (!_liveConnected && _loaded)
-          const Text('Live updates interrupted. Checking for changes…'),
-        if (_trackingMessage case final message?)
-          Semantics(liveRegion: true, child: Text(message)),
-        if (_stopMessage case final message?)
-          Semantics(liveRegion: true, child: Text(message)),
-      ],
+          if (_enabling) const LinearProgressIndicator(),
+          if (!_liveConnected && _loaded)
+            const Text('Live updates interrupted. Checking for changes…'),
+          if (_trackingMessage case final message?)
+            Semantics(liveRegion: true, child: Text(message)),
+          if (_stopMessage case final message?)
+            Semantics(liveRegion: true, child: Text(message)),
+        ],
+      ),
     ),
   );
 }

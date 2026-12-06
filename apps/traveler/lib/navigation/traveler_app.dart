@@ -161,6 +161,17 @@ class _TravelerHomeState extends State<_TravelerHome> {
     unawaited(_prefs.setBool(_walkthroughKey, true).catchError((Object _) {}));
   }
 
+  void _openTab(int tab) {
+    Navigator.of(context).popUntil((route) => route.isFirst);
+    setState(() => _tab = tab);
+  }
+
+  Widget _routeNavigation(int selectedTab) => _TravelerNavigation(
+    tab: selectedTab,
+    onBookingRoute: true,
+    onSelect: _openTab,
+  );
+
   Future<void> _request(BuildContext source, BookingRow amigo) async {
     if (_checking) return;
     _checking = true;
@@ -178,7 +189,11 @@ class _TravelerHomeState extends State<_TravelerHome> {
       }
       final booking = await navigator.push<BookingRow>(
         MaterialPageRoute(
-          builder: (_) => BookingFormScreen(repository: _booking, amigo: amigo),
+          builder: (_) => BookingFormScreen(
+            repository: _booking,
+            amigo: amigo,
+            bottomNavigationBar: _routeNavigation(1),
+          ),
         ),
       );
       if (booking != null && navigator.mounted) {
@@ -188,6 +203,8 @@ class _TravelerHomeState extends State<_TravelerHome> {
               repository: _booking,
               booking: booking,
               amigo: amigo,
+              routeNavigation: _routeNavigation,
+              onFindAmigo: () => _openTab(1),
             ),
           ),
         );
@@ -258,11 +275,14 @@ class _TravelerHomeState extends State<_TravelerHome> {
         2 => BookingHistoryScreen(
           key: const ValueKey('history'),
           repository: _booking,
+          routeNavigation: _routeNavigation,
+          onFindAmigo: () => _openTab(1),
         ),
         3 => BookingHistoryScreen(
           key: const ValueKey('messages'),
           repository: _booking,
           messages: true,
+          routeNavigation: _routeNavigation,
         ),
         4 => ProfileScreen(
           account: _account,
@@ -291,9 +311,14 @@ class _TravelerHomeState extends State<_TravelerHome> {
 }
 
 class _TravelerNavigation extends StatelessWidget {
-  const _TravelerNavigation({required this.tab, required this.onSelect});
+  const _TravelerNavigation({
+    required this.tab,
+    required this.onSelect,
+    this.onBookingRoute = false,
+  });
   final int tab;
   final ValueChanged<int> onSelect;
+  final bool onBookingRoute;
 
   @override
   Widget build(BuildContext context) {
@@ -304,34 +329,48 @@ class _TravelerNavigation extends StatelessWidget {
       ('Messages', ''),
       ('Profile', 'finding_user'),
     ];
+    final selected = onBookingRoute ? const Color(0xFFA84B32) : travelerRust;
+    final unselected = onBookingRoute ? const Color(0xFF2F2F2F) : travelerInk;
     return DecoratedBox(
-      decoration: const BoxDecoration(
+      decoration: BoxDecoration(
         color: travelerCream,
-        border: Border(top: BorderSide(color: travelerBorder)),
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+        border: onBookingRoute
+            ? Border.all(color: travelerBorder)
+            : const Border(top: BorderSide(color: travelerBorder)),
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
       ),
       child: SafeArea(
         top: false,
+        minimum: EdgeInsets.only(bottom: onBookingRoute ? 34 : 0),
         child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 7),
+          padding: onBookingRoute
+              ? const EdgeInsets.fromLTRB(8, 10, 8, 11)
+              : const EdgeInsets.symmetric(vertical: 7),
           child: Row(
             mainAxisAlignment: MainAxisAlignment.spaceEvenly,
             children: [
               for (final (index, entry) in items.indexed)
-                Semantics(
-                  selected: index == tab,
-                  child: IconButton(
-                    tooltip: entry.$1,
-                    onPressed: () => onSelect(index),
-                    icon: entry.$2.isEmpty
-                        ? Icon(
-                            Icons.chat_bubble_outline,
-                            color: index == tab ? travelerRust : travelerInk,
-                          )
-                        : TravelerAsset(
-                            entry.$2,
-                            color: index == tab ? travelerRust : travelerInk,
-                          ),
+                Expanded(
+                  child: Semantics(
+                    selected: index == tab,
+                    child: IconButton(
+                      constraints: onBookingRoute
+                          ? const BoxConstraints(minHeight: 56)
+                          : null,
+                      tooltip: entry.$1,
+                      onPressed: () => onSelect(index),
+                      icon: entry.$2.isEmpty
+                          ? Icon(
+                              onBookingRoute
+                                  ? Icons.comment_outlined
+                                  : Icons.chat_bubble_outline,
+                              color: index == tab ? selected : unselected,
+                            )
+                          : TravelerAsset(
+                              entry.$2,
+                              color: index == tab ? selected : unselected,
+                            ),
+                    ),
                   ),
                 ),
             ],
