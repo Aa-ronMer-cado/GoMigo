@@ -33,5 +33,14 @@ class AmigoAccountRepository {
       .eq('id', client.auth.currentUser!.id)
       .single();
 
+  Future<void> updateName(String name) async {
+    await client
+        .from('profiles')
+        .update({'display_name': name})
+        .eq('id', client.auth.currentUser!.id)
+        .select('display_name')
+        .single();
+  }
+
   Future<void> logout() => client.auth.signOut();
 }

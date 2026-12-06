@@ -70,6 +70,15 @@ void main() {
       expect(find.text('Edit profile photo'), findsNothing);
       expect(api.uploadPaths, isEmpty);
 
+      await tapVisible(find.text('Full Name'));
+      expect(find.text('Edit name'), findsOneWidget);
+      await tester.enterText(find.byType(TextField), 'Updated Amigo');
+      await tester.pumpAndSettle();
+      await tapVisible(find.widgetWithText(TextButton, 'Save'));
+      expect(find.widgetWithText(ListTile, 'Updated Amigo'), findsOneWidget);
+      expect(api.accountName, 'Updated Amigo');
+      expect(api.profile['display_name'], 'Avery Example');
+
       final save = find.widgetWithText(FilledButton, 'Save');
       await tapVisible(find.text('Interests'));
       final photography = find.widgetWithText(FilterChip, 'Photography');
@@ -217,6 +226,7 @@ void main() {
 }
 
 class _ProfileApi {
+  var accountName = 'Avery Example';
   final profile = <String, dynamic>{
     'id': 'amigo-profile',
     'display_name': 'Avery Example',
@@ -265,6 +275,10 @@ class _ProfileApi {
     );
 
     final segments = request.url.pathSegments;
+    if (segments.last == 'profiles' && request.method == 'PATCH') {
+      accountName = (jsonDecode(request.body) as Map)['display_name'] as String;
+      return send({'display_name': accountName});
+    }
     if (segments.length > 4 && segments[3] == 'amigo-photos') {
       final path = segments.skip(4).join('/');
       uploadPaths.add(path);
@@ -274,10 +288,7 @@ class _ProfileApi {
       return send({'Key': 'amigo-photos/$path'});
     }
     return switch (segments.last) {
-      'profiles' => send({
-        'display_name': profile['display_name'],
-        'role': 'amigo',
-      }),
+      'profiles' => send({'display_name': accountName, 'role': 'amigo'}),
       'my_amigo_id' => send(profile['id']!),
       'amigo_profiles' => send(profile),
       'update_amigo_profile' => _update(request, send),

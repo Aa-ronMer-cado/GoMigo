@@ -33,7 +33,7 @@ The **GoMigo Traveler** and **GoMigo Amigo** launch profiles in VS Code load eac
 
 Add `-d chrome` for web. Build and run on a phone to exercise the native camera and GPS. iOS builds require macOS and Xcode. Enable device location and grant location permission to sign in. The map uses OpenStreetMap tiles and draws recorded points. [OSM tile usage policy](https://operations.osmfoundation.org/policies/tiles/)
 
-**Find a Migo** uses the Traveler’s location on-device to show available, verified Amigos with published service-area coordinates within 20 km, closest first. Each card shows the approximate distance. Use Gender or Activity to narrow the results.
+**Find a Migo** uses the Traveler’s location on-device to show available, verified Amigos with published service-area coordinates within 20 km, closest first. Each card shows the approximate distance. Tap **Within 20 km** to refresh your location.
 
 ## Run Amigo
 
@@ -58,6 +58,8 @@ Availability controls new requests and acceptance. The database rejects overlapp
 ## Run ID review
 
 Serve `sites/gomigo-id-review/dist` over HTTP locally or HTTPS on a deployed site. Copy `supabase-config.example.json` to the ignored `supabase-config.json` beside it, and set the same GoMigo URL and publishable key as Traveler. Use fictional or authorized test ID images for the demo.
+
+To run the reviewer site on this computer with Node.js, run `node sites/gomigo-id-review/serve-local.mjs` from the repository root and open `http://127.0.0.1:8765`. Keep the terminal open while using it; press Ctrl+C to stop. The site still connects to the configured Supabase project.
 
 Create a dedicated, confirmed Supabase Auth account for each reviewer. A project administrator sets its profile role and grants ID Review access using its Auth UID. The update below is for a staff-only account with no booking history or Amigo profile. A role assignment preserves past ID submissions and decisions. An optional demo grant lets a separate Traveler discover the fictional Amigo profiles and simulate a reply on those demo bookings.
 

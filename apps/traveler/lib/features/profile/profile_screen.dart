@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:gomigo_shared_widgets/password_settings.dart';
+import 'package:gomigo_shared_widgets/profile_editing.dart';
 
 import '../../navigation/traveler_ui.dart';
 import '../authentication/account_repository.dart';
@@ -21,25 +22,79 @@ class ProfileScreen extends StatefulWidget {
 }
 
 class _ProfileScreenState extends State<ProfileScreen> {
-  late Future<Map<String, dynamic>> _profile = widget.account.profile();
+  late Future<(Map<String, dynamic>, Uint8List?)> _profile;
   bool _signingOut = false;
+  bool _pickingPhoto = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _profile = _load();
+  }
+
+  Future<(Map<String, dynamic>, Uint8List?)> _load() =>
+      (widget.account.profile(), widget.account.profilePhoto()).wait;
 
   void _open(Widget Function() page) => Navigator.of(
     context,
   ).push(MaterialPageRoute<void>(builder: (_) => page()));
 
   Future<void> _edit(String name) async {
-    final result = await showDialog<String>(
-      context: context,
-      builder: (_) => _EditName(name),
+    final result = await editProfileName(
+      context,
+      name,
+      decoration: travelerField('Name'),
     );
-    if (result == null || result == name) return;
+    if (!mounted || result == null || result == name) return;
     try {
-      await widget.account.updateName(result);
-      if (mounted) setState(() => _profile = widget.account.profile());
+      final saved = await widget.account.updateName(result);
+      if (mounted) {
+        setState(() {
+          _profile = _profile.then(
+            (latest) => ({...latest.$1, 'display_name': saved}, latest.$2),
+          );
+        });
+      }
     } catch (_) {
       if (mounted)
         notifyTraveler(context, 'Could not save your name. Try again.');
+    }
+  }
+
+  Future<void> _changePhoto() async {
+    if (_pickingPhoto) return;
+    setState(() => _pickingPhoto = true);
+    try {
+      final photo = await pickProfilePhoto();
+      if (!mounted || photo == null) return;
+      final saved = await Navigator.of(context).push<Uint8List>(
+        MaterialPageRoute(
+          builder: (_) => ProfilePhotoEditor<Uint8List>(
+            photo: photo,
+            visibility: 'Your profile photo is visible only to you.',
+            header: (saving) => AppBar(
+              title: const Text('Edit profile photo'),
+              automaticallyImplyLeading: !saving,
+              backgroundColor: travelerSage,
+              foregroundColor: travelerInk,
+            ),
+            upload: () => widget.account.updatePhoto(photo.bytes, photo.mime),
+            save: () async => photo.bytes,
+          ),
+        ),
+      );
+      if (mounted && saved != null) {
+        setState(() {
+          _profile = _profile.then((latest) => (latest.$1, saved));
+        });
+      }
+    } on FormatException catch (error) {
+      if (mounted) notifyTraveler(context, error.message);
+    } catch (_) {
+      if (mounted)
+        notifyTraveler(context, 'Could not open your photos. Try again.');
+    } finally {
+      if (mounted) setState(() => _pickingPhoto = false);
     }
   }
 
@@ -53,6 +108,16 @@ class _ProfileScreenState extends State<ProfileScreen> {
       if (mounted) setState(() => _signingOut = false);
     }
   }
+
+  Widget _profileCard({required Widget child}) => Material(
+    color: travelerCream,
+    shape: RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(16),
+      side: const BorderSide(color: travelerBorder),
+    ),
+    clipBehavior: Clip.antiAlias,
+    child: child,
+  );
 
   Widget _tile(
     String asset,
@@ -79,14 +144,28 @@ class _ProfileScreenState extends State<ProfileScreen> {
         if (snapshot.hasError)
           return TravelerError(
             'Could not load your profile.',
-            onRetry: () => setState(() => _profile = widget.account.profile()),
+            onRetry: () => setState(() {
+              _profile = _load();
+            }),
           );
-        final info = snapshot.data;
-        if (info == null)
+        final profile = snapshot.data;
+        if (profile == null)
           return const Center(child: CircularProgressIndicator());
+        final (info, photo) = profile;
         final user = widget.account.client.auth.currentUser!;
         final name = info['display_name'] as String;
         final phone = user.userMetadata?['contact_phone'] as String?;
+        final choosePhoto = _pickingPhoto ? null : _changePhoto;
+        final initial = Center(
+          child: Text(
+            name.characters.firstOrNull?.toUpperCase() ?? 'T',
+            style: const TextStyle(
+              color: travelerInk,
+              fontSize: 52,
+              fontWeight: FontWeight.w800,
+            ),
+          ),
+        );
         return ListView(
           padding: const EdgeInsets.all(16),
           children: [
@@ -94,21 +173,32 @@ class _ProfileScreenState extends State<ProfileScreen> {
               child: Stack(
                 alignment: Alignment.bottomRight,
                 children: [
-                  CircleAvatar(
-                    radius: 76,
-                    backgroundColor: travelerSage,
-                    foregroundColor: travelerInk,
-                    child: Text(
-                      name.characters.firstOrNull?.toUpperCase() ?? 'T',
-                      style: const TextStyle(
-                        fontSize: 52,
-                        fontWeight: FontWeight.w800,
+                  Semantics(
+                    label: 'Choose profile photo',
+                    button: true,
+                    enabled: choosePhoto != null,
+                    child: Material(
+                      color: travelerSage,
+                      shape: const CircleBorder(),
+                      clipBehavior: Clip.antiAlias,
+                      child: InkWell(
+                        onTap: choosePhoto,
+                        child: SizedBox.square(
+                          dimension: 152,
+                          child: photo == null
+                              ? initial
+                              : Image.memory(
+                                  photo,
+                                  fit: BoxFit.cover,
+                                  errorBuilder: (_, _, _) => initial,
+                                ),
+                        ),
                       ),
                     ),
                   ),
                   IconButton(
-                    tooltip: 'Edit name',
-                    onPressed: () => _edit(name),
+                    tooltip: 'Edit profile photo',
+                    onPressed: choosePhoto,
                     icon: const TravelerAsset('profile_edit'),
                   ),
                 ],
@@ -119,14 +209,15 @@ class _ProfileScreenState extends State<ProfileScreen> {
             const SizedBox(height: 18),
             const Text('Personal information'),
             const SizedBox(height: 8),
-            TravelerCard(
-              padding: EdgeInsets.zero,
+            _profileCard(
               child: Column(
                 children: [
                   ListTile(
                     title: Text(name),
                     subtitle: const Text('Name'),
                     leading: const TravelerAsset('profile_id'),
+                    trailing: const TravelerAsset('profile_chevron', size: 10),
+                    onTap: () => _edit(name),
                   ),
                   if (user.email != null)
                     ListTile(
@@ -151,8 +242,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
               ),
             ),
             const SizedBox(height: 12),
-            TravelerCard(
-              padding: EdgeInsets.zero,
+            _profileCard(
               child: ListTile(
                 leading: const TravelerAsset('profile_card', size: 21),
                 title: const Text('Manage Payment Methods'),
@@ -163,8 +253,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
             const SizedBox(height: 15),
             const Text('Account settings'),
             const SizedBox(height: 8),
-            TravelerCard(
-              padding: EdgeInsets.zero,
+            _profileCard(
               child: Column(
                 children: [
                   _tile(
@@ -195,46 +284,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
         );
       },
     ),
-  );
-}
-
-class _EditName extends StatefulWidget {
-  const _EditName(this.name);
-  final String name;
-  @override
-  State<_EditName> createState() => _EditNameState();
-}
-
-class _EditNameState extends State<_EditName> {
-  late final _controller = TextEditingController(text: widget.name);
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => AlertDialog(
-    title: const Text('Edit name'),
-    content: TextField(
-      controller: _controller,
-      autofocus: true,
-      maxLength: 80,
-      onChanged: (_) => setState(() {}),
-      decoration: travelerField('Name'),
-    ),
-    actions: [
-      TextButton(
-        onPressed: () => Navigator.pop(context),
-        child: const Text('Cancel'),
-      ),
-      TextButton(
-        onPressed: _controller.text.trim().isEmpty
-            ? null
-            : () => Navigator.pop(context, _controller.text.trim()),
-        child: const Text('Save'),
-      ),
-    ],
   );
 }
 

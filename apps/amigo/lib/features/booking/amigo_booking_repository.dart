@@ -5,11 +5,13 @@ class AmigoBooking {
     this.row, {
     required this.travelerName,
     required this.travelerVerified,
+    this.travelerRating,
   });
 
   final Map<String, dynamic> row;
   final String travelerName;
   final bool travelerVerified;
+  final int? travelerRating;
 
   String get id => row['id'] as String;
   String get travelerId => row['traveler_id'] as String;
@@ -30,6 +32,7 @@ class AmigoBooking {
     updated,
     travelerName: travelerName,
     travelerVerified: travelerVerified,
+    travelerRating: travelerRating,
   );
 }
 
@@ -39,12 +42,13 @@ class AmigoBookingRepository {
   final SupabaseClient client;
   final String amigoId;
 
-  Stream<List<AmigoBooking>> history() => client
-      .from('bookings')
-      .stream(primaryKey: ['id'])
-      .eq('amigo_id', amigoId)
-      .order('created_at', ascending: false)
-      .asyncMap(_includeTravelerNames);
+  Stream<List<AmigoBooking>> history({bool includeTravelerRatings = false}) =>
+      client
+          .from('bookings')
+          .stream(primaryKey: ['id'])
+          .eq('amigo_id', amigoId)
+          .order('created_at', ascending: false)
+          .asyncMap((rows) => _includeTravelers(rows, includeTravelerRatings));
 
   Stream<AmigoBooking?> watch(AmigoBooking initial) => client
       .from('bookings')
@@ -52,8 +56,9 @@ class AmigoBookingRepository {
       .eq('id', initial.id)
       .map((rows) => rows.isEmpty ? null : initial.withRow(rows.first));
 
-  Future<List<AmigoBooking>> _includeTravelerNames(
+  Future<List<AmigoBooking>> _includeTravelers(
     List<Map<String, dynamic>> bookings,
+    bool includeTravelerRatings,
   ) async {
     if (bookings.isEmpty) return [];
     final travelers = await client.rpc<List<dynamic>>(
@@ -64,6 +69,11 @@ class AmigoBookingRepository {
       for (final traveler in travelers)
         (traveler as Map<String, dynamic>)['booking_id']: traveler,
     };
+    final ratings =
+        includeTravelerRatings &&
+            bookings.any((booking) => booking['status'] == 'completed')
+        ? await _travelerRatings()
+        : const <String, int>{};
     return [
       for (final booking in bookings)
         AmigoBooking(
@@ -72,8 +82,26 @@ class AmigoBookingRepository {
               byBooking[booking['id']]?['display_name'] as String? ??
               'Traveler',
           travelerVerified: byBooking[booking['id']]?['verified'] == true,
+          travelerRating: ratings[booking['id']],
         ),
     ];
+  }
+
+  Future<Map<String, int>> _travelerRatings() async {
+    try {
+      final reviews = await client
+          .from('reviews')
+          .select('booking_id,rating')
+          .eq('amigo_id', amigoId)
+          .eq('author_role', 'amigo');
+      return {
+        for (final review in reviews)
+          review['booking_id'] as String: review['rating'] as int,
+      };
+    } on Exception {
+      // A review lookup failure should not hide booking history.
+      return {};
+    }
   }
 
   Future<AmigoBooking> respond(

@@ -118,7 +118,7 @@ class _BookingHistoryScreenState extends State<BookingHistoryScreen> {
                       spacing: 6,
                       crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
-                        for (final filter in ['all', 'accepted', 'declined'])
+                        for (final filter in ['all', 'accepted', 'cancelled'])
                           ChoiceChip(
                             label: Text(statusLabel(filter)),
                             selected: (_status ?? 'all') == filter,
@@ -137,11 +137,7 @@ class _BookingHistoryScreenState extends State<BookingHistoryScreen> {
                           onSelected: (status) =>
                               setState(() => _status = status),
                           itemBuilder: (_) => [
-                            for (final status in [
-                              'pending',
-                              'cancelled',
-                              'completed',
-                            ])
+                            for (final status in ['pending', 'completed'])
                               PopupMenuItem(
                                 value: status,
                                 child: Text(statusLabel(status)),
@@ -154,7 +150,6 @@ class _BookingHistoryScreenState extends State<BookingHistoryScreen> {
                             ),
                             child: switch (_status) {
                               'pending' ||
-                              'cancelled' ||
                               'completed' => Text(statusLabel(_status!)),
                               _ => const Icon(
                                 Icons.more_horiz,

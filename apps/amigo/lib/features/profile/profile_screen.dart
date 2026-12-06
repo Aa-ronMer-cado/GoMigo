@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:gomigo_shared_widgets/device_location.dart';
 import 'package:gomigo_shared_widgets/password_settings.dart';
+import 'package:gomigo_shared_widgets/profile_editing.dart';
 
 import '../../navigation/amigo_ui.dart';
 import '../authentication/account_repository.dart';
@@ -69,6 +70,17 @@ class _AmigoProfileScreenState extends State<AmigoProfileScreen> {
     setState(() {
       _profile = profile;
     });
+  }
+
+  Future<void> _editName(String name) async {
+    final edited = await editProfileName(context, name);
+    if (!mounted || edited == null || edited == name) return;
+    try {
+      await widget.account.updateName(edited);
+      if (mounted) _refresh();
+    } catch (_) {
+      if (mounted) amigoNotice(context, 'Could not save your name. Try again.');
+    }
   }
 
   Future<void> _edit(_Profile data, AmigoProfileField field) async {
@@ -198,13 +210,18 @@ class _AmigoProfileScreenState extends State<AmigoProfileScreen> {
             ),
           ),
           const SizedBox(height: 12),
-          Text(
-            name,
-            textAlign: TextAlign.center,
-            style: const TextStyle(
-              color: amigoInk,
-              fontSize: 22,
-              fontWeight: FontWeight.w900,
+          Center(
+            child: TextButton(
+              onPressed: () => _editName(name),
+              child: Text(
+                name,
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  color: amigoInk,
+                  fontSize: 22,
+                  fontWeight: FontWeight.w900,
+                ),
+              ),
             ),
           ),
           Text(
@@ -218,6 +235,8 @@ class _AmigoProfileScreenState extends State<AmigoProfileScreen> {
               leading: _ProfileIcon('account'),
               title: Text(name),
               subtitle: const Text('Full Name'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => _editName(name),
             ),
             if (email != null)
               ListTile(

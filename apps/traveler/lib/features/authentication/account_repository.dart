@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 class AccountRepository {
@@ -32,11 +34,42 @@ class AccountRepository {
       .eq('id', client.auth.currentUser!.id)
       .single();
 
-  Future<void> updateName(String name) async {
-    await client
+  Future<String> updateName(String name) async {
+    final saved = await client
         .from('profiles')
         .update({'display_name': name})
-        .eq('id', client.auth.currentUser!.id);
+        .eq('id', client.auth.currentUser!.id)
+        .select('display_name')
+        .single();
+    return saved['display_name'] as String;
+  }
+
+  StorageFileApi get _photos => client.storage.from('traveler-photos');
+  String get _photoPath => '${client.auth.currentUser!.id}/avatar';
+
+  Future<Uint8List?> profilePhoto() async {
+    try {
+      return await _photos.download(_photoPath);
+    } on StorageException catch (error) {
+      if (error.statusCode == '404' ||
+          error.error == 'not_found' ||
+          error.error == 'NoSuchKey')
+        return null;
+      rethrow;
+    }
+  }
+
+  Future<void> updatePhoto(Uint8List bytes, String mime) async {
+    await _photos.uploadBinary(
+      _photoPath,
+      bytes,
+      fileOptions: FileOptions(
+        contentType: mime,
+        upsert: true,
+        cacheControl: '0',
+      ),
+      retryAttempts: 0,
+    );
   }
 
   Future<void> logout() => client.auth.signOut();

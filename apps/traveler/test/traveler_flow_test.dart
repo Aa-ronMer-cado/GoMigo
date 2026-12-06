@@ -175,15 +175,16 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('accepted meeting point'), findsOneWidget);
       expect(find.text('₱83.33'), findsWidgets);
-      await tester.tap(find.widgetWithText(ChoiceChip, 'Declined'));
-      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(find.text('declined meeting point'), 160);
       expect(find.text('declined meeting point'), findsOneWidget);
-      expect(find.text('accepted meeting point'), findsNothing);
-      await tester.tap(find.byTooltip('More booking statuses'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Cancelled'));
+      expect(find.widgetWithText(ChoiceChip, 'Declined'), findsNothing);
+      final cancelled = find.widgetWithText(ChoiceChip, 'Cancelled');
+      await tester.scrollUntilVisible(cancelled.hitTestable(), -160);
+      await tester.tap(cancelled);
       await tester.pumpAndSettle();
       expect(find.text('cancelled meeting point'), findsOneWidget);
+      expect(find.text('declined meeting point'), findsNothing);
+      expect(find.text('accepted meeting point'), findsNothing);
       expect(tester.takeException(), isNull);
     },
   );
