@@ -56,26 +56,45 @@ void main() {
 
   testWidgets('filters history and opens saved trip routes', (tester) async {
     _setPhoneViewport(tester);
+    final savedRating = find.bySemanticsLabel(
+      RegExp('Traveler rating 4 out of 5'),
+    );
     final repository = _BookingRepository([
       _sample('cancelled'),
-      _sample('completed'),
+      _sample('declined'),
+      _sample('completed', travelerRating: 4),
     ]);
     AmigoBooking? openedRoute;
+    AmigoBooking? openedBooking;
     await tester.pumpWidget(
       _app(
         AmigoBookingHistoryScreen(
           repository: repository,
-          onOpenBooking: (_) {},
+          onOpenBooking: (booking) => openedBooking = booking,
           onOpenMap: (booking) => openedRoute = booking,
         ),
       ),
     );
     await tester.pumpAndSettle();
-    await tester.tap(find.widgetWithText(ChoiceChip, 'Completed'));
+    expect(find.widgetWithText(TextButton, 'Declined'), findsNothing);
+    expect(find.text('Declined'), findsOneWidget);
+    expect(find.textContaining('Nov 27, 2029'), findsWidgets);
+    await tester.tap(find.widgetWithText(TextButton, 'Cancelled'));
     await tester.pumpAndSettle();
-    expect(find.text('View details'), findsNothing);
-    await tester.tap(find.text('View route'));
+    expect(find.text('View Route'), findsNothing);
+    expect(savedRating, findsNothing);
+    await tester.tap(find.text('View Details'));
+    expect(openedBooking?.status, 'cancelled');
+    await tester.tap(find.widgetWithText(TextButton, 'Completed'));
+    await tester.pumpAndSettle();
+    expect(find.text('View Details'), findsNothing);
+    expect(savedRating, findsWidgets);
+    await tester.tap(find.text('View Route'));
     expect(openedRoute?.status, 'completed');
+    repository.bookings.removeWhere((booking) => booking.status == 'completed');
+    await tester.drag(find.byType(ListView), const Offset(0, 300));
+    await tester.pumpAndSettle();
+    expect(find.text('No completed bookings.'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 }
@@ -98,7 +117,7 @@ Widget _app(Widget screen) => MaterialApp(
   home: screen,
 );
 
-AmigoBooking _sample(String status) => AmigoBooking(
+AmigoBooking _sample(String status, {int? travelerRating}) => AmigoBooking(
   {
     'id': 'booking-$status',
     'traveler_id': 'traveler',
@@ -114,6 +133,7 @@ AmigoBooking _sample(String status) => AmigoBooking(
   },
   travelerName: 'Demo Traveler',
   travelerVerified: true,
+  travelerRating: travelerRating,
 );
 
 class _BookingRepository extends Fake implements AmigoBookingRepository {
@@ -122,7 +142,8 @@ class _BookingRepository extends Fake implements AmigoBookingRepository {
   final List<AmigoBooking> bookings;
 
   @override
-  Stream<List<AmigoBooking>> history() => Stream.value(bookings);
+  Stream<List<AmigoBooking>> history({bool includeTravelerRatings = false}) =>
+      Stream.value(bookings);
 
   @override
   Stream<AmigoBooking?> watch(AmigoBooking initial) => Stream.value(

@@ -104,12 +104,16 @@ void main() {
       await tester.binding.setSurfaceSize(const Size(390, 844));
       addTearDown(() => tester.binding.setSurfaceSize(null));
       final messenger = tester.binding.defaultBinaryMessenger;
+      var positionReads = 0;
       messenger.setMockMethodCallHandler(
         _locationChannel,
         (call) async => switch (call.method) {
           'isLocationServiceEnabled' => true,
           'checkPermission' => LocationPermission.whileInUse.index,
-          'getCurrentPosition' => {'latitude': 0.0, 'longitude': 0.0},
+          'getCurrentPosition' => {
+            'latitude': positionReads++ == 0 ? 0.0 : -0.5,
+            'longitude': 0.0,
+          },
           _ => throw UnsupportedError(call.method),
         },
       );
@@ -132,11 +136,17 @@ void main() {
       expect(find.text('About 1.1 km away'), findsOneWidget);
       expect(find.text('Distant Amigo'), findsNothing);
 
-      expect(find.text('Gender'), findsOneWidget);
-      expect(find.text('Activity'), findsOneWidget);
+      expect(find.text('Gender'), findsNothing);
+      expect(find.text('Activity'), findsNothing);
       expect(find.text('Browse all areas'), findsNothing);
       expect(find.text('Favorites'), findsNothing);
       expect(find.byType(RangeSlider), findsNothing);
+      expect(positionReads, 1);
+      await tester.tap(find.widgetWithText(FilledButton, 'Within 20 km'));
+      await tester.pumpAndSettle();
+      expect(positionReads, 2);
+      expect(find.text('No available Amigos within 20 km.'), findsOneWidget);
+      expect(find.text('Nearby Amigo'), findsNothing);
     });
 
     testWidgets('location denial offers Settings and withholds results', (

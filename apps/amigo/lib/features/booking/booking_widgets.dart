@@ -151,26 +151,28 @@ class BookingAvatar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final names = name
-        .trim()
-        .split(RegExp(r'\s+'))
-        .where((word) => word.isNotEmpty);
-    final initials = [
-      for (final word in names.take(2)) word.characters.first,
-    ].join();
     return ExcludeSemantics(
       child: CircleAvatar(
         radius: radius,
         backgroundColor: const Color(0xFFE3CFBE),
         foregroundColor: bookingInk,
         child: Text(
-          initials.toUpperCase(),
+          bookingInitials(name),
           style: TextStyle(fontSize: radius * .72, fontWeight: FontWeight.w800),
         ),
       ),
     );
   }
 }
+
+String bookingInitials(String name) => name
+    .trim()
+    .split(RegExp(r'\s+'))
+    .where((word) => word.isNotEmpty)
+    .take(2)
+    .map((word) => word.characters.first)
+    .join()
+    .toUpperCase();
 
 class BookingRadioTile extends StatelessWidget {
   const BookingRadioTile({

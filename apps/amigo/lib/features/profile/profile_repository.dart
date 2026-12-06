@@ -6,7 +6,6 @@ import 'package:uuid/uuid.dart';
 class AmigoProfileRepository {
   const AmigoProfileRepository(this.client);
 
-  static const maxPhotoBytes = 8 * 1024 * 1024;
   final SupabaseClient client;
 
   Future<Map<String, dynamic>?> profile() async {

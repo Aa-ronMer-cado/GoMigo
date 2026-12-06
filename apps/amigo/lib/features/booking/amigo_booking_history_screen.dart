@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'amigo_booking_repository.dart';
+import 'booking_history_card.dart';
 import 'booking_widgets.dart';
 
 class AmigoBookingHistoryScreen extends StatefulWidget {
@@ -25,12 +26,15 @@ class AmigoBookingHistoryScreen extends StatefulWidget {
 }
 
 class _AmigoBookingHistoryScreenState extends State<AmigoBookingHistoryScreen> {
-  late Stream<List<AmigoBooking>> _bookings = widget.repository.history();
+  late Stream<List<AmigoBooking>> _bookings = _loadBookings();
   String? _filter;
 
   bool get _isHistory => !widget.messagesOnly && !widget.pendingOnly;
 
-  void _retry() => setState(() => _bookings = widget.repository.history());
+  Stream<List<AmigoBooking>> _loadBookings() =>
+      widget.repository.history(includeTravelerRatings: _isHistory);
+
+  void _retry() => setState(() => _bookings = _loadBookings());
 
   @override
   Widget build(BuildContext context) {
@@ -40,120 +44,171 @@ class _AmigoBookingHistoryScreenState extends State<AmigoBookingHistoryScreen> {
         ? 'Booking Requests'
         : 'Booking History';
     return Scaffold(
-      appBar: bookingHeader(context, title),
-      body: StreamBuilder(
-        stream: _bookings,
-        builder: (context, snapshot) {
-          if (snapshot.hasError && !snapshot.hasData) {
-            return Center(
-              child: BookingRetry('Could not load bookings.', onRetry: _retry),
-            );
-          }
-          if (!snapshot.hasData) {
-            return const Center(child: CircularProgressIndicator());
-          }
-          final visible = snapshot.data!.where((booking) {
-            if (widget.messagesOnly) return booking.hasConversation;
-            if (widget.pendingOnly) return booking.status == 'pending';
-            return _filter == null || booking.status == _filter;
-          }).toList();
-          return RefreshIndicator(
-            onRefresh: () async => _retry(),
-            child: ListView(
-              padding: const EdgeInsets.fromLTRB(22, 18, 16, 20),
-              physics: const AlwaysScrollableScrollPhysics(),
+      appBar: _isHistory
+          ? AppBar(
+              backgroundColor: bookingSage,
+              foregroundColor: bookingInk,
+              elevation: 0,
+              centerTitle: false,
+              toolbarHeight: 49,
+              titleSpacing: 11,
+              titleTextStyle: const TextStyle(
+                color: bookingInk,
+                fontFamily: 'Nunito Sans',
+                fontSize: 18,
+                fontWeight: FontWeight.w900,
+              ),
+              title: Text(title),
+            )
+          : bookingHeader(context, title),
+      body: _isHistory
+          ? Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                if (_isHistory) ...[
-                  const Text(
-                    'Keep track of your Traveler bookings.',
-                    style: TextStyle(color: bookingMuted),
+                const Padding(
+                  padding: EdgeInsets.fromLTRB(24, 20, 24, 7),
+                  child: Text(
+                    'Keep track of your traveler bookings.',
+                    style: TextStyle(color: bookingMuted, fontSize: 15),
                   ),
-                  const SizedBox(height: 8),
-                  Wrap(
-                    spacing: 6,
-                    children: [
-                      for (final (label, filter) in <(String, String?)>[
-                        ('All', null),
-                        ('Completed', 'completed'),
-                        ('Cancelled', 'cancelled'),
-                        ('Upcoming', 'accepted'),
-                        ('Declined', 'declined'),
-                      ])
-                        ChoiceChip(
-                          label: Text(label),
-                          labelStyle: TextStyle(
-                            color: _filter == filter
-                                ? Colors.white
-                                : bookingMuted,
-                          ),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                          backgroundColor: bookingPaper,
-                          selectedColor: bookingRust,
-                          selected: _filter == filter,
-                          onSelected: (_) => setState(() => _filter = filter),
-                        ),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-                ],
-                if (snapshot.hasError)
-                  BookingRetry(
-                    'Live updates are unavailable.',
-                    onRetry: _retry,
-                  ),
-                if (visible.isEmpty)
-                  Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 24),
-                    child: Text(
-                      widget.messagesOnly
-                          ? 'You can message a Traveler once you accept their booking.'
-                          : widget.pendingOnly
-                          ? 'No new booking requests.'
-                          : 'No bookings to show.',
-                    ),
-                  ),
-                for (final booking in visible)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 10),
-                    child: _HistoryCard(
-                      booking: booking,
-                      action: widget.messagesOnly
-                          ? 'Open chat'
-                          : booking.status == 'completed' &&
-                                widget.onOpenMap != null
-                          ? 'View route'
-                          : 'View details',
-                      onAction:
-                          booking.status == 'completed' &&
-                              !widget.messagesOnly &&
-                              widget.onOpenMap != null
-                          ? () => widget.onOpenMap!(booking)
-                          : () => widget.onOpenBooking(booking),
-                      onOpen: () => widget.onOpenBooking(booking),
-                    ),
-                  ),
+                ),
+                _historyTabs(),
+                Expanded(child: _results()),
               ],
-            ),
-          );
-        },
+            )
+          : _results(),
+    );
+  }
+
+  Widget _historyTabs() => Align(
+    child: Padding(
+      padding: const EdgeInsets.only(left: 16, right: 10),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 324),
+        child: Row(
+          spacing: 6,
+          children: [
+            for (final (label, status) in const [
+              ('All', null),
+              ('Completed', 'completed'),
+              ('Cancelled', 'cancelled'),
+            ])
+              Expanded(child: _historyTab(label, status)),
+          ],
+        ),
+      ),
+    ),
+  );
+
+  Widget _historyTab(String label, String? status) {
+    final selected = _filter == status;
+    return Semantics(
+      selected: selected,
+      child: TextButton(
+        onPressed: () => setState(() => _filter = status),
+        style: TextButton.styleFrom(
+          foregroundColor: selected ? Colors.white : bookingMuted,
+          backgroundColor: selected ? bookingRust : Colors.white,
+          textStyle: TextStyle(
+            fontFamily: 'Nunito Sans',
+            fontSize: 14,
+            fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
+          ),
+          padding: const EdgeInsets.symmetric(horizontal: 4),
+          minimumSize: const Size(0, 34),
+          tapTargetSize: MaterialTapTargetSize.padded,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(11),
+          ),
+          side: BorderSide(color: selected ? bookingRust : bookingBorder),
+        ),
+        child: Text(label, textAlign: TextAlign.center),
       ),
     );
   }
+
+  Widget _results() => StreamBuilder(
+    stream: _bookings,
+    builder: (context, snapshot) {
+      if (snapshot.hasError && !snapshot.hasData) {
+        return Center(
+          child: BookingRetry('Could not load bookings.', onRetry: _retry),
+        );
+      }
+      if (!snapshot.hasData) {
+        return const Center(child: CircularProgressIndicator());
+      }
+      final visible = snapshot.data!.where((booking) {
+        if (widget.messagesOnly) return booking.hasConversation;
+        if (widget.pendingOnly) return booking.status == 'pending';
+        return _filter == null || booking.status == _filter;
+      }).toList();
+      return RefreshIndicator(
+        onRefresh: () async => _retry(),
+        child: ListView(
+          key: _isHistory ? ValueKey(_filter) : null,
+          padding: _isHistory
+              ? const EdgeInsets.fromLTRB(23, 15, 17, 20)
+              : const EdgeInsets.fromLTRB(22, 18, 16, 20),
+          physics: const AlwaysScrollableScrollPhysics(),
+          children: [
+            if (snapshot.hasError)
+              BookingRetry('Live updates are unavailable.', onRetry: _retry),
+            if (visible.isEmpty)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 24),
+                child: Text(
+                  widget.messagesOnly
+                      ? 'You can message a Traveler once you accept their booking.'
+                      : widget.pendingOnly
+                      ? 'No new booking requests.'
+                      : switch (_filter) {
+                          'completed' => 'No completed bookings.',
+                          'cancelled' => 'No cancelled bookings.',
+                          _ => 'No bookings to show.',
+                        },
+                ),
+              ),
+            for (final booking in visible)
+              Padding(
+                key: ValueKey(booking.id),
+                padding: const EdgeInsets.only(bottom: 10),
+                child: _isHistory
+                    ? BookingHistoryCard(
+                        booking: booking,
+                        onOpen: () => widget.onOpenBooking(booking),
+                        onOpenMap:
+                            booking.status == 'completed' &&
+                                widget.onOpenMap != null
+                            ? () => widget.onOpenMap!(booking)
+                            : null,
+                      )
+                    : _BookingListCard(
+                        booking: booking,
+                        action: widget.messagesOnly
+                            ? 'Open chat'
+                            : 'View details',
+                        onOpen: () => widget.onOpenBooking(booking),
+                      ),
+              ),
+          ],
+        ),
+      );
+    },
+  );
 }
 
-class _HistoryCard extends StatelessWidget {
-  const _HistoryCard({
+class _BookingListCard extends StatelessWidget {
+  const _BookingListCard({
     required this.booking,
     required this.action,
-    required this.onAction,
+
     required this.onOpen,
   });
 
   final AmigoBooking booking;
   final String action;
-  final VoidCallback onAction;
+
   final VoidCallback onOpen;
 
   @override
@@ -216,7 +271,7 @@ class _HistoryCard extends StatelessWidget {
               Align(
                 alignment: Alignment.centerRight,
                 child: TextButton.icon(
-                  onPressed: onAction,
+                  onPressed: onOpen,
                   style: TextButton.styleFrom(
                     backgroundColor: bookingSage,
                     foregroundColor: bookingInk,

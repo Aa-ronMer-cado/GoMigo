@@ -29,7 +29,7 @@
 	<key>NSCameraUsageDescription</key>
 	<string>Take pictures of both sides of your test ID for review.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
-	<string>Choose test ID photos to submit for review.</string>
+	<string>Choose a profile photo or pictures of your test ID.</string>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>location</string>

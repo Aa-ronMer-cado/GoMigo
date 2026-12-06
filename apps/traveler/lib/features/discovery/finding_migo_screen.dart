@@ -32,8 +32,6 @@ class _FindingMigoScreenState extends State<FindingMigoScreen>
   Set<String> _favorites = {};
   final _updating = <String>{};
   List<Map<String, dynamic>> _reviews = [];
-  String? _activity;
-  String? _gender;
   bool _locating = false;
   LatLng? _origin;
   String? _locationMessage;
@@ -122,34 +120,6 @@ class _FindingMigoScreenState extends State<FindingMigoScreen>
     }
   }
 
-  Set<String> _options(Iterable<dynamic> raw) =>
-      (raw.whereType<String>().toSet().toList()..sort()).toSet();
-
-  Widget _filter(
-    String label,
-    String? current,
-    Set<String> options,
-    ValueChanged<String?> change,
-  ) => PopupMenuButton<String>(
-    tooltip: label,
-    onSelected: (value) => change(value.isEmpty ? null : value),
-    itemBuilder: (_) => [
-      PopupMenuItem(value: '', child: Text('Any ${label.toLowerCase()}')),
-      for (final name in options) PopupMenuItem(value: name, child: Text(name)),
-    ],
-    child: TravelerCard(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-      child: Row(
-        children: [
-          Expanded(
-            child: Text(current ?? label, overflow: TextOverflow.ellipsis),
-          ),
-          const TravelerAsset('finding_chevron_down', size: 16),
-        ],
-      ),
-    ),
-  );
-
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: travelerHeader('Find a Migo', onBack: widget.onBack),
@@ -159,21 +129,19 @@ class _FindingMigoScreenState extends State<FindingMigoScreen>
         if (snapshot.hasError)
           return TravelerError(
             'Could not load Amigos.',
-            onRetry: () => setState(() => _loading = _load()),
+            onRetry: () => setState(() {
+              _loading = _load();
+            }),
           );
         final all = snapshot.data;
         if (all == null)
           return const Center(child: CircularProgressIndicator());
         final nearby = discoveryResults(all, origin: _origin);
-        final shown = nearby.where((result) {
-          final amigo = result.profile;
-          return (_activity == null ||
-                  (amigo['interests'] as List).contains(_activity)) &&
-              (_gender == null || amigo['gender'] == _gender);
-        });
         return RefreshIndicator(
           onRefresh: () async {
-            setState(() => _loading = _load());
+            setState(() {
+              _loading = _load();
+            });
             try {
               await _loading;
             } catch (_) {
@@ -196,43 +164,16 @@ class _FindingMigoScreenState extends State<FindingMigoScreen>
                   ),
                 ),
               ),
-              _locationFilter(),
+              _locationControl(),
               const SizedBox(height: 12),
-              Row(
-                children: [
-                  Expanded(
-                    child: _filter(
-                      'Activity',
-                      _activity,
-                      _options(
-                        nearby.expand(
-                          (entry) => entry.profile['interests'] as List,
-                        ),
-                      ),
-                      (value) => setState(() => _activity = value),
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: _filter(
-                      'Gender',
-                      _gender,
-                      _options(nearby.map((entry) => entry.profile['gender'])),
-                      (value) => setState(() => _gender = value),
-                    ),
-                  ),
-                ],
-              ),
-              if (shown.isEmpty && _origin != null)
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 28),
+              if (nearby.isEmpty && _origin != null)
+                const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 28),
                   child: Text(
-                    nearby.isEmpty
-                        ? 'No available Amigos within $discoveryRadiusKm km.'
-                        : 'No nearby Amigos match these filters.',
+                    'No available Amigos within $discoveryRadiusKm km.',
                   ),
                 ),
-              for (final result in shown) _card(result.profile, result.meters),
+              for (final result in nearby) _card(result.profile, result.meters),
             ],
           ),
         );
@@ -240,32 +181,48 @@ class _FindingMigoScreenState extends State<FindingMigoScreen>
     ),
   );
 
-  Widget _locationFilter() => TravelerCard(
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        const Text(
-          'Within $discoveryRadiusKm km',
-          style: TextStyle(color: travelerInk, fontWeight: FontWeight.w800),
+  Widget _locationControl() => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      FilledButton(
+        style: FilledButton.styleFrom(
+          backgroundColor: travelerRust,
+          foregroundColor: Colors.white,
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(14),
+          ),
         ),
-        if (_locating)
-          const LinearProgressIndicator(
-            semanticsLabel: 'Finding your location',
-          ),
-        if (_locationMessage case final message?)
-          Semantics(liveRegion: true, child: Text(message)),
-        if (!_locating)
-          TextButton(
-            onPressed: () => _findLocation(requestPermission: true),
-            child: Text(_origin == null ? 'Check location' : 'Update location'),
-          ),
-        if (_settings case final settings?)
-          TextButton(
-            onPressed: _locating ? null : () => _openSettings(settings),
-            child: Text(settings.label),
-          ),
-      ],
-    ),
+        onPressed: _locating
+            ? null
+            : () => _findLocation(requestPermission: true),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Text(
+              'Within $discoveryRadiusKm km',
+              style: TextStyle(fontWeight: FontWeight.w800),
+            ),
+            Text(
+              _locating
+                  ? 'Finding your location…'
+                  : _origin == null
+                  ? 'Check location'
+                  : 'Update location',
+            ),
+          ],
+        ),
+      ),
+      if (_locating)
+        const LinearProgressIndicator(semanticsLabel: 'Finding your location'),
+      if (_locationMessage case final message?)
+        Semantics(liveRegion: true, child: Text(message)),
+      if (_settings case final settings?)
+        TextButton(
+          onPressed: _locating ? null : () => _openSettings(settings),
+          child: Text(settings.label),
+        ),
+    ],
   );
 
   Widget _card(Map<String, dynamic> amigo, double meters) {
