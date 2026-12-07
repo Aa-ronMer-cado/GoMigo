@@ -11,9 +11,11 @@ class BookingHistoryScreen extends StatefulWidget {
     super.key,
     required this.repository,
     this.messages = false,
+    this.meetupNavigation,
   });
   final BookingRepository repository;
   final bool messages;
+  final Widget? meetupNavigation;
 
   @override
   State<BookingHistoryScreen> createState() => _BookingHistoryScreenState();
@@ -56,6 +58,7 @@ class _BookingHistoryScreenState extends State<BookingHistoryScreen> {
                 repository: widget.repository,
                 booking: booking,
                 amigo: amigo,
+                meetupNavigation: widget.meetupNavigation,
               ),
       ),
     );

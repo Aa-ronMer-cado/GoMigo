@@ -45,6 +45,9 @@ void main() {
     );
     await tester.pumpAndSettle();
     await tester.scrollUntilVisible(find.text('Accept booking'), 140);
+    final totalRight = tester.getTopRight(find.text('₱100.00').last).dx;
+    expect(tester.getTopRight(find.text('₱0.00')).dx, closeTo(totalRight, .1));
+    expect(tester.getTopRight(find.text('Total')).dx, lessThan(totalRight));
     await tester.tap(find.text('Accept booking'));
     await tester.pumpAndSettle();
     expect(repository.bookings.first.status, 'accepted');

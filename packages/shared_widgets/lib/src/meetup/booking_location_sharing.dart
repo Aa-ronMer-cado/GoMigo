@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:latlong2/latlong.dart';
@@ -9,25 +8,30 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../device_location.dart';
 import 'meetup_repository.dart';
 
-/// Owns consent and location updates for the signed-in app, across routes.
+/// Shares location across the signed-in app while it is in the foreground.
 class BookingLocationScope extends StatefulWidget {
   const BookingLocationScope({
     super.key,
     required this.client,
     required this.child,
+    this.amigoView = false,
   });
   final SupabaseClient client;
   final Widget child;
-
-  static _BookingLocationSharing? _of(BuildContext context) =>
-      context.dependOnInheritedWidgetOfExactType<_SharingState>()?.notifier;
+  final bool amigoView;
 
   @override
   State<BookingLocationScope> createState() => _BookingLocationScopeState();
 }
 
 class _BookingLocationScopeState extends State<BookingLocationScope> {
-  late final _sharing = _BookingLocationSharing(widget.client);
+  late final _BookingLocationSharing _sharing;
+
+  @override
+  void initState() {
+    super.initState();
+    _sharing = _BookingLocationSharing(widget.client, widget.amigoView);
+  }
 
   @override
   void dispose() {
@@ -44,398 +48,279 @@ class _SharingState extends InheritedNotifier<_BookingLocationSharing> {
   const _SharingState({required super.notifier, required super.child});
 }
 
-class _Consent {
-  _Consent(this.booking, this.repository);
-  Map<String, dynamic> booking;
+class _LocationUpdate {
+  _LocationUpdate(this.repository);
+
   final MeetupRepository repository;
-  StreamSubscription<List<Map<String, dynamic>>>? updates;
   DateTime? lastSent;
   Future<void>? write;
-  bool uploaded = false;
+  DateTime? publishedAt;
+  bool writeFailed = false;
+  bool needsClear = false;
+  bool clearing = false;
 }
 
 class _BookingLocationSharing extends ChangeNotifier
     with WidgetsBindingObserver {
-  _BookingLocationSharing(this.client) {
+  _BookingLocationSharing(this.client, this.amigoView)
+    : _user = client.auth.currentUser?.id {
     WidgetsBinding.instance.addObserver(this);
+    _timer = Timer.periodic(_interval, (_) => unawaited(_sync()));
+    unawaited(_sync());
   }
 
+  static const _interval = Duration(seconds: 12);
   final SupabaseClient client;
-  final _consents = <String, _Consent>{};
-  final _clearing = <String, Future<void>>{};
-  final _needsClear = <String, MeetupRepository>{};
-  final _messages = <String, String>{};
+  final bool amigoView;
+  final String? _user;
+  final _updates = <String, _LocationUpdate>{};
+  List<Map<String, dynamic>> _bookings = [];
+  late final Timer _timer;
   StreamSubscription<Position>? _positions;
-  Timer? _timer;
+  DeviceLocationException? _locationError;
   bool _busy = false;
+  bool _connectionError = false;
   bool _foreground =
       WidgetsBinding.instance.lifecycleState == null ||
       WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
   bool _disposed = false;
 
-  bool enabled(String id) => _consents.containsKey(id);
-  bool active(String id) {
-    final consent = _consents[id];
-    return _positions != null &&
-        consent != null &&
-        isMeetupSharingWindow(consent.booking, DateTime.now());
-  }
+  bool get _canShare =>
+      !_disposed &&
+      _foreground &&
+      _user != null &&
+      client.auth.currentUser?.id == _user;
 
-  String? message(String id) => _messages[id];
-
-  Future<void> enable(Map<String, dynamic> booking) async {
-    final id = booking['id'] as String;
-    if (_disposed || enabled(id)) return;
-    await _clearing[id];
-    if (_disposed || enabled(id)) return;
-    if (_needsClear.containsKey(id)) {
-      _messages[id] = 'Reconnect to finish clearing the earlier location.';
-      notifyListeners();
-      return;
-    }
-    _messages.remove(id);
-    final entry = _Consent(booking, MeetupRepository(client, id));
-    _consents[id] = entry;
-    entry.updates = client
-        .from('bookings')
-        .stream(primaryKey: ['id'])
-        .eq('id', id)
-        .listen(
-          (rows) {
-            if (!identical(_consents[id], entry)) return;
-            if (rows.isEmpty) {
-              unawaited(stop(id));
-              return;
-            }
-            _bookingChanged(id, entry, rows.first);
-          },
-          onError: (Object _) {
-            // The status poll and trusted location RPC also check the booking.
-          },
-        );
-    _timer ??= Timer.periodic(
-      const Duration(seconds: 12),
-      (_) => unawaited(_tick()),
-    );
-    notifyListeners();
-    unawaited(_syncPositionStream());
-  }
-
-  void _bookingChanged(String id, _Consent entry, Map<String, dynamic> row) {
-    entry.booking = row;
-    final status = row['status'];
-    final ends = DateTime.tryParse(row['ends_at'] as String? ?? '');
-    if ((status != 'pending' && status != 'accepted') ||
-        (ends != null &&
-            DateTime.now().isAfter(ends.add(const Duration(hours: 1))))) {
-      unawaited(stop(id));
-    } else {
-      unawaited(_syncPositionStream());
-    }
-    if (!_disposed) notifyListeners();
-  }
-
-  Future<void> _tick() async {
-    if (_disposed || _busy) return;
+  Future<void> _sync() async {
+    if (!_canShare || _busy) return;
     _busy = true;
     try {
-      final shares = _consents.entries.toList();
-      if (shares.isNotEmpty) {
-        if (_positions != null) {
-          try {
-            await requireDeviceLocation(requestPermission: false);
-          } on DeviceLocationException catch (error) {
-            for (final share in shares) {
-              _messages[share.key] = error.message;
-              unawaited(stop(share.key));
-            }
-            return;
-          }
-        }
-        try {
-          final rows = await client
-              .from('bookings')
-              .select('id,status,starts_at,ends_at')
-              .inFilter('id', shares.map((share) => share.key).toList())
-              .timeout(const Duration(seconds: 8));
-          for (final share in shares) {
-            if (!identical(_consents[share.key], share.value)) continue;
-            final row = rows.where((row) => row['id'] == share.key).firstOrNull;
-            if (row == null) {
-              unawaited(stop(share.key));
-            } else {
-              _bookingChanged(share.key, share.value, row);
-            }
-          }
-        } catch (_) {
-          // Supabase still authorizes every location write. Stale markers expire.
+      final now = DateTime.now().toUtc();
+      try {
+        final query = client
+            .from('bookings')
+            .select('id,status,starts_at,ends_at')
+            .eq('status', 'accepted')
+            .lte(
+              'starts_at',
+              now.add(const Duration(hours: 2)).toIso8601String(),
+            )
+            .gte(
+              'ends_at',
+              now.subtract(const Duration(hours: 1)).toIso8601String(),
+            );
+        // RLS restricts these rows to the participant. Filter to this app's role.
+        final bookings =
+            await (amigoView
+                    ? query.neq('traveler_id', _user!)
+                    : query.eq('traveler_id', _user!))
+                .timeout(const Duration(seconds: 8));
+        if (!_canShare) return;
+        _bookings = bookings;
+        _connectionError = false;
+      } catch (_) {
+        // The location RPC checks authorization and the sharing window on every write.
+        _connectionError = true;
+      }
+      if (!_canShare) return;
+      final eligible = _eligible(DateTime.now()).toSet();
+      for (final id in _updates.keys.toList()) {
+        if (!eligible.contains(id) || _updates[id]!.needsClear) {
+          unawaited(_clear(id));
         }
       }
-      for (final id in _needsClear.keys.toList()) {
-        if (!_clearing.containsKey(id)) {
-          final operation = _clear(id).whenComplete(() => _clearing.remove(id));
-          _clearing[id] = operation;
-          unawaited(operation);
-        }
+      if (eligible.isEmpty) {
+        _locationError = null;
+        await _stopPositions();
+        return;
       }
-      await _syncPositionStream();
+      try {
+        await requireDeviceLocation(requestPermission: false);
+        if (!_canShare) return;
+        _locationError = null;
+        _positions ??= Geolocator.getPositionStream(
+          locationSettings: const LocationSettings(
+            accuracy: LocationAccuracy.high,
+          ),
+        ).listen(_publish, onError: (Object _) => _locationUnavailable());
+      } on DeviceLocationException catch (error) {
+        _locationUnavailable(error);
+      } catch (_) {
+        _locationUnavailable();
+      }
     } finally {
       _busy = false;
-      _cancelIdleTimer();
+      if (!_disposed) notifyListeners();
     }
   }
 
-  bool _starting = false;
-  Future<void> _syncPositionStream() async {
-    if (_disposed) return;
-    bool eligible() => _consents.values.any(
-      (c) => isMeetupSharingWindow(c.booking, DateTime.now()),
-    );
-    if (!eligible()) {
-      final positions = _positions;
-      _positions = null;
-      await positions?.cancel();
-      return;
-    }
-    // While-in-use permissions can start the Android location service from a visible activity.
-    if (_positions != null || _starting || !_foreground) return;
-    _starting = true;
-    try {
-      await requireDeviceLocation(requestPermission: false);
-      if (_disposed || !_foreground || !eligible()) return;
-      _positions = Geolocator.getPositionStream(locationSettings: _settings())
-          .listen(
-            _publish,
-            onError: (Object _) {
-              for (final id in _consents.keys.where(active).toList()) {
-                _messages[id] =
-                    'Location access stopped. Check device settings to share again.';
-                unawaited(stop(id));
-              }
-            },
-          );
-      notifyListeners();
-    } on DeviceLocationException catch (error) {
-      for (final entry in _consents.entries.toList()) {
-        if (isMeetupSharingWindow(entry.value.booking, DateTime.now())) {
-          _messages[entry.key] = error.message;
-          unawaited(stop(entry.key));
-        }
-      }
-    } catch (_) {
-      for (final id in _consents.keys.toList()) {
-        _messages[id] =
-            'Could not start location sharing. Check device settings and try again.';
-        unawaited(stop(id));
-      }
-    } finally {
-      _starting = false;
-    }
-  }
+  Iterable<String> _eligible(DateTime now) => _bookings
+      .where((row) => isMeetupSharingWindow(row, now))
+      .map((row) => row['id'] as String);
 
-  LocationSettings _settings() {
-    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
-      return AndroidSettings(
-        accuracy: LocationAccuracy.high,
-        intervalDuration: const Duration(seconds: 12),
-        foregroundNotificationConfig: const ForegroundNotificationConfig(
-          notificationTitle: 'GoMigo location sharing',
-          notificationText: 'Your location is visible to your meetup partner.',
-          notificationChannelName: 'GoMigo meetup location',
-          setOngoing: true,
-        ),
-      );
-    }
-    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.iOS) {
-      return AppleSettings(
-        accuracy: LocationAccuracy.high,
-        allowBackgroundLocationUpdates: true,
-        showBackgroundLocationIndicator: true,
-        pauseLocationUpdatesAutomatically: false,
-      );
-    }
-    return const LocationSettings(accuracy: LocationAccuracy.high);
+  void _locationUnavailable([DeviceLocationException? error]) {
+    _locationError =
+        error ??
+        const DeviceLocationException(
+          'Location is unavailable. Check your device settings.',
+          settings: DeviceLocationSettings.app,
+        );
+    _stopSharing();
+    if (!_disposed) notifyListeners();
   }
 
   void _publish(Position position) {
-    if (_disposed || _positions == null) return;
+    if (!_canShare || _positions == null) return;
     final now = DateTime.now();
     if (!position.accuracy.isFinite ||
         position.accuracy > 100 ||
-        position.timestamp.difference(now).abs() > const Duration(seconds: 30))
+        position.timestamp.difference(now).abs() >
+            const Duration(seconds: 30)) {
       return;
-    for (final entry in _consents.entries) {
-      final share = entry.value;
-      if (!isMeetupSharingWindow(share.booking, now) ||
-          share.write != null ||
-          (share.lastSent != null &&
-              now.difference(share.lastSent!) < const Duration(seconds: 10)))
+    }
+    for (final id in _eligible(now)) {
+      final update = _updates.putIfAbsent(
+        id,
+        () => _LocationUpdate(MeetupRepository(client, id)),
+      );
+      if (update.needsClear ||
+          update.write != null ||
+          (update.lastSent != null &&
+              now.difference(update.lastSent!) < const Duration(seconds: 10))) {
         continue;
-      share.lastSent = now;
-      share.uploaded = true;
-      share.write = share.repository
-          .setLocation(LatLng(position.latitude, position.longitude))
-          .then((_) => _messages.remove(entry.key))
-          .then<void>(
-            (_) {},
-            onError: (Object _) {
-              if (identical(_consents[entry.key], share)) {
-                _messages[entry.key] =
-                    'Location update could not be sent. GoMigo will retry.';
-              }
-            },
-          )
-          .whenComplete(() {
-            share.write = null;
-            if (!_disposed) notifyListeners();
-          });
+      }
+      update.lastSent = now;
+      update.write = _send(
+        update,
+        LatLng(position.latitude, position.longitude),
+      );
     }
   }
 
-  Future<void> stop(String id) async {
-    final entry = _consents.remove(id);
-    if (entry == null) return;
-    unawaited(entry.updates?.cancel());
-    if (!_disposed) notifyListeners();
-    unawaited(_syncPositionStream());
-    if (entry.uploaded) {
-      _clearing[id] = () async {
-        await entry.write;
-        _needsClear[id] = entry.repository;
-        await _clear(id);
-      }();
-      await _clearing[id];
-      _clearing.remove(id);
+  Future<void> _send(_LocationUpdate update, LatLng point) async {
+    try {
+      await update.repository.setLocation(point);
+      update.publishedAt = DateTime.now();
+      update.writeFailed = false;
+    } catch (_) {
+      update.writeFailed = true;
+    } finally {
+      update.write = null;
+      if (!_disposed) notifyListeners();
     }
-    _cancelIdleTimer();
   }
 
   Future<void> _clear(String id) async {
-    final repository = _needsClear.remove(id);
-    if (repository == null) return;
+    final update = _updates[id]!;
+    if (update.clearing) return;
+    update.needsClear = true;
+    update.clearing = true;
     try {
-      await repository.setLocation(null);
-    } catch (_) {
-      if (!_disposed) {
-        _needsClear[id] = repository;
-        _messages[id] =
-            'Sharing stopped. The last visible location will expire shortly.';
+      await update.write;
+      if (_user == client.auth.currentUser?.id) {
+        await update.repository.setLocation(null);
       }
+      _updates.remove(id);
+    } catch (_) {
+      // Retry after reconnecting. Other clients expire stale markers.
+      update.publishedAt = null;
+      update.clearing = false;
     }
     if (!_disposed) notifyListeners();
   }
 
-  void _cancelIdleTimer() {
-    if (_consents.isEmpty && _clearing.isEmpty && _needsClear.isEmpty) {
-      _timer?.cancel();
-      _timer = null;
+  Future<void> _stopPositions() async {
+    final positions = _positions;
+    _positions = null;
+    await positions?.cancel();
+  }
+
+  void _stopSharing() {
+    unawaited(_stopPositions());
+    for (final id in _updates.keys.toList()) {
+      unawaited(_clear(id));
     }
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    _foreground = state == AppLifecycleState.resumed;
-    if (_foreground) unawaited(_tick());
+    if (state == AppLifecycleState.resumed) {
+      _foreground = true;
+      unawaited(_sync());
+    } else if (state == AppLifecycleState.hidden ||
+        state == AppLifecycleState.paused ||
+        state == AppLifecycleState.detached) {
+      _foreground = false;
+      _bookings = [];
+      _stopSharing();
+    }
   }
 
   @override
   void dispose() {
     _disposed = true;
     WidgetsBinding.instance.removeObserver(this);
-    _timer?.cancel();
-    unawaited(_positions?.cancel());
-    for (final id in _consents.keys.toList()) {
-      unawaited(stop(id));
-    }
+    _timer.cancel();
+    _stopSharing();
     super.dispose();
   }
 }
 
-class BookingLocationConsent extends StatelessWidget {
-  const BookingLocationConsent({
+class BookingLocationStatus extends StatelessWidget {
+  const BookingLocationStatus({
     super.key,
     required this.booking,
-    required this.amigoView,
+    this.amigoView = false,
   });
   final Map<String, dynamic> booking;
   final bool amigoView;
 
-  static String description(String partner) =>
-      'Only your $partner can see it near the time of this accepted meetup, '
-      'including while you use other apps. You can stop sharing from the booking or map.';
-
-  static Future<void> optIn(
-    BuildContext context,
-    Map<String, dynamic> booking,
-  ) async {
-    final sharing = context
-        .getInheritedWidgetOfExactType<_SharingState>()
-        ?.notifier;
-    if (sharing == null) return;
-    try {
-      await requireDeviceLocation();
-      if (context.mounted) await sharing.enable(booking);
-    } on DeviceLocationException catch (error) {
-      if (!context.mounted) return;
-      final settings = error.settings;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(error.message),
-          action: settings == null
-              ? null
-              : SnackBarAction(
-                  label: 'Settings',
-                  onPressed: () =>
-                      unawaited(openDeviceLocationSettings(settings)),
-                ),
-        ),
-      );
-    } catch (_) {
-      if (context.mounted)
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Could not start location sharing. Try again.'),
-          ),
-        );
-    }
-  }
+  static const description =
+      'GoMigo shares your location with your meetup partner while the app is '
+      'open near the time of an accepted booking.';
 
   @override
   Widget build(BuildContext context) {
-    final sharing = BookingLocationScope._of(context);
-    final id = booking['id'] as String;
-    final enabled = sharing?.enabled(id) == true;
     final status = booking['status'];
-    if (sharing == null || (status != 'pending' && status != 'accepted')) {
+    if (status != 'pending' && status != 'accepted') {
       return const SizedBox.shrink();
     }
+    final sharing = context
+        .dependOnInheritedWidgetOfExactType<_SharingState>()
+        ?.notifier;
+    final now = DateTime.now();
+    final withinWindow = isMeetupSharingWindow(booking, now);
+    final update = sharing?._updates[booking['id']];
+    final publishedAt = update?.publishedAt;
+    final error = withinWindow ? sharing?._locationError : null;
     final partner = amigoView ? 'Traveler' : 'Amigo';
+    final message = switch (status) {
+      _ when error != null => error.message,
+      _
+          when withinWindow &&
+              (sharing?._connectionError == true ||
+                  update?.writeFailed == true) =>
+        'Location could not be updated. GoMigo will retry.',
+      _
+          when withinWindow &&
+              publishedAt != null &&
+              now.difference(publishedAt) < livePositionLifetime &&
+              update?.needsClear == false &&
+              sharing?._positions != null =>
+        'Your live location is visible to your $partner.',
+      _ when withinWindow => 'Waiting for a location update…',
+      _ => description,
+    };
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        SwitchListTile(
-          contentPadding: EdgeInsets.zero,
-          title: Text(
-            sharing.active(id)
-                ? 'Live location sharing is on'
-                : 'Share my location',
+        Semantics(liveRegion: true, child: Text(message)),
+        if (error?.settings case final settings?)
+          TextButton(
+            onPressed: () => unawaited(openDeviceLocationSettings(settings)),
+            child: Text(settings.label),
           ),
-          subtitle: Text(description(partner)),
-          value: enabled,
-          onChanged: (value) async {
-            if (!value) {
-              await sharing.stop(id);
-              return;
-            }
-            await optIn(context, booking);
-          },
-        ),
-        if (enabled && !sharing.active(id))
-          const Text(
-            'Sharing will start near the time of your accepted meetup.',
-          ),
-        if (sharing.message(id) case final message?)
-          Semantics(liveRegion: true, child: Text(message)),
       ],
     );
   }

@@ -11,6 +11,7 @@ import '../features/authentication/login_screen.dart';
 import '../features/booking/amigo_booking_detail_screen.dart';
 import '../features/booking/amigo_booking_history_screen.dart';
 import '../features/booking/amigo_booking_repository.dart';
+import '../features/booking/booking_widgets.dart';
 import '../features/chat/chat_repository.dart';
 import '../features/chat/chat_screen.dart';
 import '../features/earnings/amigo_earnings_screen.dart';
@@ -104,7 +105,11 @@ class _GoMigoAmigoAppState extends State<GoMigoAmigoApp> {
       theme: goMigoTheme(),
       builder: (_, child) => client == null || user == null
           ? child!
-          : BookingLocationScope(client: client, child: child!),
+          : BookingLocationScope(
+              client: client,
+              amigoView: true,
+              child: child!,
+            ),
       home: client == null || user == null
           ? _guest(client)
           : _AmigoAccess(
@@ -318,7 +323,13 @@ class _AmigoWorkspaceState extends State<_AmigoWorkspace> {
         booking: booking.row,
         companionName: booking.travelerName,
         avatar: const TravelerAvatar(radius: 24),
-        header: (title) => amigoHeader(title, leading: const AmigoBackButton()),
+        header: (title) => title == 'Meetup map' && !showSessionFirst
+            ? amigoWorkspaceHeader(
+                leading: const AmigoBackButton(),
+                onMessages: _messages,
+                onNotifications: () => _tabTo(1),
+              )
+            : amigoHeader(title, leading: const AmigoBackButton()),
         amigoView: true,
         showSessionFirst: showSessionFirst,
         navigation: _navigation(),
@@ -329,6 +340,7 @@ class _AmigoWorkspaceState extends State<_AmigoWorkspace> {
           session: trip,
           onReview: () => _review(booking.withRow(row)),
           onChanged: refresh,
+          compact: !showSessionFirst,
         ),
       ),
     );

@@ -9,6 +9,7 @@ import 'package:traveler/features/onboarding/start_screen.dart';
 import 'package:traveler/features/onboarding/walkthrough_screen.dart';
 import 'package:traveler/features/verification/verification_repository.dart';
 import 'package:traveler/main.dart' as traveler;
+import 'package:traveler/navigation/traveler_ui.dart';
 
 class _HistoryClient extends Fake implements SupabaseClient {}
 
@@ -188,6 +189,12 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  test('booking prices group thousands and preserve centavos', () {
+    expect(pesos(150000), '₱1,500.00');
+    expect(pesos(123456789), '₱1,234,567.89');
+    expect(pesos(8333), '₱83.33');
+  });
 
   test('booking date and time always use Philippine wall time', () {
     final utc = philippineBookingTime(DateTime(2026, 11, 28), 1, 15);

@@ -72,36 +72,9 @@ class _AmigoHomeScreenState extends State<AmigoHomeScreen> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(
-      automaticallyImplyLeading: false,
-      backgroundColor: bookingSage,
-      foregroundColor: bookingInk,
-      elevation: 0,
-      title: Semantics(
-        label: 'GoMigo',
-        header: true,
-        child: Row(
-          children: [
-            bookingAsset('brand_mark'),
-            const SizedBox(width: 8),
-            bookingAsset('brand_word'),
-          ],
-        ),
-      ),
-      actions: [
-        if (widget.onOpenMessages != null)
-          IconButton(
-            tooltip: 'Messages',
-            onPressed: widget.onOpenMessages,
-            icon: bookingAsset('message'),
-          ),
-        if (widget.onOpenNotifications != null)
-          IconButton(
-            tooltip: 'Booking notifications',
-            onPressed: widget.onOpenNotifications,
-            icon: bookingAsset('notification_bell'),
-          ),
-      ],
+    appBar: amigoWorkspaceHeader(
+      onMessages: widget.onOpenMessages,
+      onNotifications: widget.onOpenNotifications,
     ),
     body: SafeArea(
       child: RefreshIndicator(

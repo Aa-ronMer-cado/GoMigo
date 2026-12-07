@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
+import 'package:gomigo_shared_widgets/meetup.dart';
 import 'package:gomigo_shared_widgets/password_settings.dart';
 import 'package:gomigo_shared_widgets/profile_editing.dart';
 
@@ -308,9 +309,7 @@ class _SettingsScreen extends StatelessWidget {
               ),
               ListTile(
                 title: const Text('Location permission'),
-                subtitle: const Text(
-                  'You choose when to share or record your location on the meetup map.',
-                ),
+                subtitle: const Text(BookingLocationStatus.description),
                 trailing: const TravelerAsset('profile_chevron', size: 10),
                 onTap: () async {
                   var opened = false;
@@ -380,7 +379,7 @@ class _SupportScreen extends StatelessWidget {
                 children: [
                   ListTile(
                     title: Text(
-                      'Only the participants of your booking can see a shared location. Turn it off in the meetup map at any time.',
+                      '${BookingLocationStatus.description} You can revoke location access in your device settings.',
                     ),
                   ),
                 ],

@@ -7,6 +7,7 @@ import 'package:uuid/uuid.dart';
 import '../../navigation/traveler_ui.dart';
 import '../discovery/amigo_photo.dart';
 import '../meetup/meetup_screen.dart';
+import 'booking_price_card.dart';
 import 'booking_repository.dart';
 
 class BookingFormScreen extends StatefulWidget {
@@ -32,7 +33,6 @@ class _BookingFormScreenState extends State<BookingFormScreen> {
   BookingRow? _quote;
   String _requestId = const Uuid().v4();
   bool _busy = false;
-  bool _shareLocation = false;
   String? _error;
 
   @override
@@ -128,9 +128,6 @@ class _BookingFormScreenState extends State<BookingFormScreen> {
           notes: _notes.text.trim(),
           requestId: _requestId,
         );
-        if (mounted && _shareLocation) {
-          await BookingLocationConsent.optIn(context, booking);
-        }
         if (mounted) Navigator.pop(context, booking);
       }
     } on PostgrestException catch (error) {
@@ -153,15 +150,38 @@ class _BookingFormScreenState extends State<BookingFormScreen> {
     VoidCallback action,
   ) => TravelerCard(
     padding: EdgeInsets.zero,
-    child: ListTile(
-      minLeadingWidth: 24,
-      leading: Icon(icon, color: travelerInk),
-      title: Text(title, style: const TextStyle(fontSize: 12)),
-      subtitle: Text(
-        detail,
-        style: const TextStyle(fontWeight: FontWeight.bold, color: travelerInk),
+    child: Material(
+      type: MaterialType.transparency,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(16),
+        onTap: _busy ? null : action,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          child: Row(
+            children: [
+              Icon(icon, size: 22, color: travelerInk),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(title, style: const TextStyle(fontSize: 12)),
+                    const SizedBox(height: 2),
+                    Text(
+                      detail,
+                      style: const TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w700,
+                        color: travelerInk,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
-      onTap: _busy ? null : action,
     ),
   );
 
@@ -169,6 +189,20 @@ class _BookingFormScreenState extends State<BookingFormScreen> {
   Widget build(BuildContext context) {
     final material = MaterialLocalizations.of(context);
     final quote = _quote;
+    final timeChoices = [
+      _choice(
+        Icons.schedule,
+        'Start time',
+        _start?.format(context) ?? 'Choose time',
+        () => _timePicker(true),
+      ),
+      _choice(
+        Icons.schedule,
+        'End time',
+        _end?.format(context) ?? 'Choose time',
+        () => _timePicker(false),
+      ),
+    ];
     return Scaffold(
       appBar: travelerHeader('Booking Request'),
       body: ListView(
@@ -200,7 +234,7 @@ class _BookingFormScreenState extends State<BookingFormScreen> {
               ],
             ),
           ),
-          const SizedBox(height: 14),
+          const SizedBox(height: 18),
           _choice(
             Icons.calendar_today_outlined,
             'Trip date · Philippine time',
@@ -208,26 +242,27 @@ class _BookingFormScreenState extends State<BookingFormScreen> {
             _datePicker,
           ),
           const SizedBox(height: 10),
-          Row(
-            children: [
-              Expanded(
-                child: _choice(
-                  Icons.schedule,
-                  'Start time',
-                  _start?.format(context) ?? 'Choose time',
-                  () => _timePicker(true),
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: _choice(
-                  Icons.schedule,
-                  'End time',
-                  _end?.format(context) ?? 'Choose time',
-                  () => _timePicker(false),
-                ),
-              ),
-            ],
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final sideBySide =
+                  constraints.maxWidth >= 280 &&
+                  MediaQuery.textScalerOf(context).scale(15) <= 19;
+              return sideBySide
+                  ? Row(
+                      children: [
+                        Expanded(child: timeChoices.first),
+                        const SizedBox(width: 10),
+                        Expanded(child: timeChoices.last),
+                      ],
+                    )
+                  : Column(
+                      children: [
+                        timeChoices.first,
+                        const SizedBox(height: 10),
+                        timeChoices.last,
+                      ],
+                    );
+            },
           ),
           const SizedBox(height: 10),
           _choice(
@@ -260,34 +295,12 @@ class _BookingFormScreenState extends State<BookingFormScreen> {
             ),
           ),
           if (quote != null) ...[
+            const SizedBox(height: 16),
+            BookingPriceCard(booking: quote, title: 'Estimated Price'),
             const SizedBox(height: 12),
-            TravelerCard(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  const Text(
-                    'Estimated Price',
-                    style: TextStyle(
-                      color: travelerInk,
-                      fontSize: 19,
-                      fontWeight: FontWeight.w900,
-                    ),
-                  ),
-                  _amount('Amigo time', quote['subtotal_centavos']),
-                  _amount('Service fee', quote['fee_centavos']),
-                  const Divider(),
-                  _amount('Total', quote['total_centavos']),
-                ],
-              ),
-            ),
-            SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              title: const Text('Share my location when accepted'),
-              subtitle: Text(BookingLocationConsent.description('Amigo')),
-              value: _shareLocation,
-              onChanged: _busy
-                  ? null
-                  : (value) => setState(() => _shareLocation = value),
+            const Text(
+              BookingLocationStatus.description,
+              style: TextStyle(fontSize: 13, color: travelerInk),
             ),
           ],
           if (_error != null)
@@ -314,11 +327,4 @@ class _BookingFormScreenState extends State<BookingFormScreen> {
       ),
     );
   }
-
-  Widget _amount(String label, Object? cents) => Row(
-    children: [
-      Expanded(child: Text(label)),
-      Text(pesos(cents), style: const TextStyle(fontWeight: FontWeight.bold)),
-    ],
-  );
 }

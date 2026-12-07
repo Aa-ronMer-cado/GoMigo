@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
+import 'package:gomigo_shared_widgets/peso_amount.dart';
 
 const travelerInk = Color(0xFF4A2E26);
 const travelerSage = Color(0xFFC6D4AE);
@@ -130,8 +131,7 @@ class TravelerAsset extends StatelessWidget {
   );
 }
 
-String pesos(Object? cents) =>
-    '₱${((cents as num? ?? 0) / 100).toStringAsFixed(2)}';
+String pesos(Object? cents) => formatPesoAmount((cents as num?)?.round() ?? 0);
 String statusLabel(String value) =>
     value.isEmpty ? '' : '${value[0].toUpperCase()}${value.substring(1)}';
 

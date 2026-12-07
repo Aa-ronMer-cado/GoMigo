@@ -161,6 +161,11 @@ class _TravelerHomeState extends State<_TravelerHome> {
     unawaited(_prefs.setBool(_walkthroughKey, true).catchError((Object _) {}));
   }
 
+  void _selectTab(int tab) {
+    Navigator.of(context).popUntil((route) => route.isFirst);
+    setState(() => _tab = tab);
+  }
+
   Future<void> _request(BuildContext source, BookingRow amigo) async {
     if (_checking) return;
     _checking = true;
@@ -188,6 +193,10 @@ class _TravelerHomeState extends State<_TravelerHome> {
               repository: _booking,
               booking: booking,
               amigo: amigo,
+              meetupNavigation: _TravelerNavigation(
+                tab: _tab,
+                onSelect: _selectTab,
+              ),
             ),
           ),
         );
@@ -258,6 +267,10 @@ class _TravelerHomeState extends State<_TravelerHome> {
         2 => BookingHistoryScreen(
           key: const ValueKey('history'),
           repository: _booking,
+          meetupNavigation: _TravelerNavigation(
+            tab: _tab,
+            onSelect: _selectTab,
+          ),
         ),
         3 => BookingHistoryScreen(
           key: const ValueKey('messages'),
@@ -282,7 +295,7 @@ class _TravelerHomeState extends State<_TravelerHome> {
           body: page,
           bottomNavigationBar: _TravelerNavigation(
             tab: _tab,
-            onSelect: (tab) => setState(() => _tab = tab),
+            onSelect: _selectTab,
           ),
         ),
       );

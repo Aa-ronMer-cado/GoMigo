@@ -13,12 +13,14 @@ class AmigoSessionControls extends StatefulWidget {
     required this.session,
     required this.onReview,
     required this.onChanged,
+    this.compact = false,
   });
   final AmigoSessionRepository repository;
   final Map<String, dynamic> booking;
   final Map<String, dynamic>? session;
   final VoidCallback onReview;
   final VoidCallback onChanged;
+  final bool compact;
 
   @override
   State<AmigoSessionControls> createState() => _AmigoSessionControlsState();
@@ -139,6 +141,7 @@ class _AmigoSessionControlsState extends State<AmigoSessionControls> {
         !now.isBefore(_scheduledStart.subtract(const Duration(minutes: 15))) &&
         now.isBefore(_scheduledEnd);
     final completed = status == 'completed' || ended != null;
+    final showSchedule = !widget.compact || started != null || completed;
     return Card(
       color: Colors.white,
       margin: const EdgeInsets.only(bottom: 10),
@@ -148,25 +151,27 @@ class _AmigoSessionControlsState extends State<AmigoSessionControls> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text(
-              completed
-                  ? 'Trip complete'
-                  : started == null
-                  ? 'Session'
-                  : 'Together now',
-              style: Theme.of(context).textTheme.titleMedium,
-            ),
-            const SizedBox(height: 5),
-            Text(
-              started == null
-                  ? 'Scheduled start · ${_dateTime(_scheduledStart)}'
-                  : 'Started · ${_dateTime(started)}',
-            ),
-            Text(
-              ended == null
-                  ? 'Scheduled end · ${_dateTime(_scheduledEnd)}'
-                  : 'Ended · ${_dateTime(ended)}',
-            ),
+            if (showSchedule) ...[
+              Text(
+                completed
+                    ? 'Trip complete'
+                    : started == null
+                    ? 'Session'
+                    : 'Together now',
+                style: Theme.of(context).textTheme.titleMedium,
+              ),
+              const SizedBox(height: 5),
+              Text(
+                started == null
+                    ? 'Scheduled start · ${_dateTime(_scheduledStart)}'
+                    : 'Started · ${_dateTime(started)}',
+              ),
+              Text(
+                ended == null
+                    ? 'Scheduled end · ${_dateTime(_scheduledEnd)}'
+                    : 'Ended · ${_dateTime(ended)}',
+              ),
+            ],
             if (!completed && started != null) ...[
               const SizedBox(height: 7),
               Text(

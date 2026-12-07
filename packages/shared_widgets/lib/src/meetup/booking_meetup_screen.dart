@@ -8,6 +8,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:uuid/uuid.dart';
 
 import '../../device_location.dart';
+import '../../peso_amount.dart';
 import 'booking_location_sharing.dart';
 import 'meetup_map.dart';
 import 'meetup_repository.dart';
@@ -127,6 +128,16 @@ class _BookingMeetupScreenState extends State<BookingMeetupScreen>
       if (_clearRecording) unawaited(_syncStops());
       _capture();
     });
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (ModalRoute.isCurrentOf(context) == false && (_recording || _enabling)) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (_isActive) _stop();
+      });
+    }
   }
 
   @override
@@ -472,9 +483,31 @@ class _BookingMeetupScreenState extends State<BookingMeetupScreen>
     );
     final routes = _routes();
     final controls = widget.tripControls?.call(_booking, _session, _refresh);
+    final withOverlays = widget.amigoView && _useMapOverlays(context);
+    final acceptedAmigo = widget.amigoView && _booking['status'] == 'accepted';
+    final pinControls =
+        _available &&
+        meeting != null &&
+        controls != null &&
+        acceptedAmigo &&
+        withOverlays &&
+        !widget.showSessionFirst;
+    final controlsFirst = widget.showSessionFirst || acceptedAmigo;
     return Scaffold(
       appBar: widget.header(completed ? 'Trip route' : 'Meetup map'),
-      bottomNavigationBar: widget.navigation,
+      bottomNavigationBar: pinControls
+          ? Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 0, 12, 0),
+                  child: controls,
+                ),
+                if (widget.navigation case final navigation?) navigation,
+              ],
+            )
+          : widget.navigation,
       backgroundColor: _cream,
       body: SafeArea(
         child: !_available || meeting == null
@@ -482,14 +515,20 @@ class _BookingMeetupScreenState extends State<BookingMeetupScreen>
             : LayoutBuilder(
                 builder: (context, constraints) => ListView(
                   controller: _scrollController,
-                  padding: const EdgeInsets.all(16),
+                  padding: EdgeInsets.all(widget.amigoView ? 12 : 16),
                   children: [
-                    if (widget.showSessionFirst && controls != null) controls,
-                    _mapSurface(context, constraints, meeting, routes),
+                    if (!pinControls && controlsFirst && controls != null)
+                      controls,
+                    _mapSurface(
+                      context,
+                      constraints,
+                      meeting,
+                      routes,
+                      withOverlays,
+                    ),
                     const SizedBox(height: 12),
-                    if (!widget.amigoView || !_useMapOverlays(context))
-                      _summary(context, meeting, routes),
-                    if (!widget.showSessionFirst && controls != null) controls,
+                    if (!withOverlays) _summary(context, meeting, routes),
+                    if (!controlsFirst && controls != null) controls,
                     if (_dataMessage case final message?)
                       _MeetupError(
                         message,
@@ -508,6 +547,7 @@ class _BookingMeetupScreenState extends State<BookingMeetupScreen>
 
   bool _useMapOverlays(BuildContext context) =>
       MediaQuery.sizeOf(context).width >= 360 &&
+      MediaQuery.sizeOf(context).height >= 720 &&
       MediaQuery.textScalerOf(context).scale(20) <= 24;
 
   Widget _mapSurface(
@@ -515,61 +555,53 @@ class _BookingMeetupScreenState extends State<BookingMeetupScreen>
     BoxConstraints constraints,
     LatLng meeting,
     List<Polyline> routes,
+    bool withOverlays,
   ) {
-    final map = MeetupMap(
-      center: meeting,
-      controller: _mapController,
-      markers: _markers(meeting),
-      showDeviceMarker: !_showsSharedSelf,
-      routes: routes,
-      locationRequired: widget.amigoView && _booking['status'] == 'accepted',
-      locationControlsTop:
-          widget.amigoView &&
-              _session == null &&
-              _booking['status'] == 'accepted'
-          ? 115
-          : 10,
-      userAgentPackageName: widget.amigoView
-          ? 'com.gomigo.amigo'
-          : 'com.gomigo.traveler',
-    );
-    final withOverlays = widget.amigoView && _useMapOverlays(context);
     final height = withOverlays
-        ? (constraints.maxHeight * .8).clamp(460.0, 650.0)
+        ? (constraints.maxHeight - 12).clamp(425.0, 690.0)
         : (constraints.maxHeight * .57).clamp(260.0, 560.0);
     return SizedBox(
       height: height.toDouble(),
-      child: withOverlays
-          ? Stack(
-              fit: StackFit.expand,
-              children: [
-                map,
-                if (_booking['status'] == 'accepted' && _session == null)
-                  Positioned(
-                    left: 9,
-                    right: 9,
-                    top: 14,
-                    child: _MeetupCard(
-                      color: Colors.white,
-                      child: Text(
-                        'Meet ${widget.companionName}',
-                        style: Theme.of(context).textTheme.titleLarge,
-                      ),
-                    ),
+      child: MeetupMap(
+        center: meeting,
+        controller: _mapController,
+        markers: _markers(meeting),
+        showDeviceMarker: !_showsSharedSelf,
+        routes: routes,
+        locationRequired: widget.amigoView && _booking['status'] == 'accepted',
+        topOverlay:
+            withOverlays &&
+                _booking['status'] == 'accepted' &&
+                _session?['started_at'] == null
+            ? _MeetupCard(
+                color: Colors.white,
+                child: Text(
+                  'Meet ${widget.companionName}',
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                    color: _ink,
+                    fontWeight: FontWeight.w900,
                   ),
-                Positioned(
-                  left: 9,
-                  right: 9,
-                  bottom: 25,
-                  child: _summary(context, meeting, routes),
                 ),
-              ],
-            )
-          : map,
+              )
+            : null,
+        bottomOverlay: withOverlays
+            ? _summary(context, meeting, routes, onMap: true)
+            : null,
+        userAgentPackageName: widget.amigoView
+            ? 'com.gomigo.amigo'
+            : 'com.gomigo.traveler',
+      ),
     );
   }
 
-  Widget _summary(BuildContext context, LatLng meeting, List<Polyline> routes) {
+  Widget _summary(
+    BuildContext context,
+    LatLng meeting,
+    List<Polyline> routes, {
+    bool onMap = false,
+  }) {
     final localizations = MaterialLocalizations.of(context);
     DateTime bookingTime(String key) {
       final instant = DateTime.parse(_booking[key] as String);
@@ -580,8 +612,17 @@ class _BookingMeetupScreenState extends State<BookingMeetupScreen>
 
     final start = bookingTime('starts_at');
     final end = bookingTime('ends_at');
+    final schedule =
+        '${localizations.formatTimeOfDay(TimeOfDay.fromDateTime(start))} – '
+        '${localizations.formatTimeOfDay(TimeOfDay.fromDateTime(end))}';
+    final total = formatPesoAmount(
+      (_booking['total_centavos'] as num?)?.round() ?? 0,
+    );
+    final acceptedAmigo = widget.amigoView && _booking['status'] == 'accepted';
+    final meetingLabel = _booking['meeting_label'] as String;
     return _MeetupCard(
       color: widget.amigoView ? Colors.white : _cream,
+      padding: EdgeInsets.all(widget.amigoView ? 12 : 16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -596,47 +637,96 @@ class _BookingMeetupScreenState extends State<BookingMeetupScreen>
                   children: [
                     Text(
                       widget.companionName,
-                      style: Theme.of(context).textTheme.titleMedium,
+                      maxLines: onMap ? 1 : null,
+                      overflow: onMap ? TextOverflow.ellipsis : null,
+                      style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                        color: _ink,
+                        fontWeight: FontWeight.w900,
+                      ),
                     ),
-                    Text(_booking['meeting_label'] as String),
+                    if (widget.amigoView)
+                      Text(localizations.formatMediumDate(start))
+                    else
+                      Text(meetingLabel),
+                    if (widget.amigoView) Text('$schedule PHT'),
                   ],
                 ),
               ),
-            ],
-          ),
-          const SizedBox(height: 10),
-          Text(localizations.formatFullDate(start)),
-          Text(
-            '${localizations.formatTimeOfDay(TimeOfDay.fromDateTime(start))} – '
-            '${localizations.formatTimeOfDay(TimeOfDay.fromDateTime(end))}',
-          ),
-          Text(
-            '${_pesos(_booking['total_centavos'])} · Booking total',
-            style: const TextStyle(fontWeight: FontWeight.w700),
-          ),
-          if (_booking['status'] == 'accepted' && widget.amigoView)
-            Wrap(
-              spacing: 8,
-              children: [
-                if (widget.onChat case final chat?)
-                  FilledButton(
-                    onPressed: () {
-                      _stop();
-                      chat();
-                    },
-                    style: FilledButton.styleFrom(backgroundColor: _rust),
-                    child: Text('Say hi to ${widget.companionName}'),
-                  ),
-                TextButton(
+              if (acceptedAmigo)
+                IconButton(
+                  tooltip: 'Location and route',
                   onPressed: () => _scrollController.animateTo(
                     _scrollController.position.maxScrollExtent,
                     duration: const Duration(milliseconds: 300),
                     curve: Curves.easeOut,
                   ),
-                  child: const Text('Location and route'),
+                  icon: const Icon(Icons.route_outlined, color: _rust),
+                ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          if (widget.amigoView) ...[
+            Row(
+              children: [
+                const Icon(Icons.location_on_outlined, size: 18, color: _rust),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    meetingLabel,
+                    maxLines: onMap ? 2 : null,
+                    overflow: onMap ? TextOverflow.ellipsis : null,
+                  ),
                 ),
               ],
             ),
+            if (acceptedAmigo && widget.onChat != null)
+              SizedBox(
+                width: double.infinity,
+                child: FilledButton(
+                  onPressed: () {
+                    _stop();
+                    widget.onChat!();
+                  },
+                  style: FilledButton.styleFrom(backgroundColor: _rust),
+                  child: Text(
+                    'Say hi to ${widget.companionName.split(' ').first}',
+                  ),
+                ),
+              ),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+              decoration: BoxDecoration(
+                color: _cream,
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: Row(
+                children: [
+                  const Expanded(child: Text('Session cost')),
+                  const SizedBox(width: 8),
+                  Flexible(
+                    child: Align(
+                      alignment: AlignmentDirectional.centerEnd,
+                      child: Text(
+                        total,
+                        textAlign: TextAlign.end,
+                        style: const TextStyle(
+                          color: _ink,
+                          fontWeight: FontWeight.w900,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ] else ...[
+            Text(localizations.formatFullDate(start)),
+            Text(schedule),
+            Text(
+              '$total · Booking total',
+              style: const TextStyle(fontWeight: FontWeight.w700),
+            ),
+          ],
           if (_booking['status'] == 'completed' &&
               _loaded &&
               _routePoints.isEmpty)
@@ -668,10 +758,7 @@ class _BookingMeetupScreenState extends State<BookingMeetupScreen>
       children: [
         if (!_loaded && _refreshing) const LinearProgressIndicator(),
         if (_loaded && _available)
-          BookingLocationConsent(
-            booking: _booking,
-            amigoView: widget.amigoView,
-          ),
+          BookingLocationStatus(booking: _booking, amigoView: widget.amigoView),
         SwitchListTile(
           contentPadding: EdgeInsets.zero,
           title: const Text('Record my trip route'),
@@ -696,10 +783,8 @@ class _BookingMeetupScreenState extends State<BookingMeetupScreen>
 }
 
 const _cream = Color(0xFFFFF8F0);
+const _ink = Color(0xFF4A2E26);
 const _rust = Color(0xFFA1472E);
-
-String _pesos(Object? cents) =>
-    '₱${((cents as num? ?? 0) / 100).toStringAsFixed(2)}';
 
 class _MeetupCard extends StatelessWidget {
   const _MeetupCard({
@@ -712,14 +797,13 @@ class _MeetupCard extends StatelessWidget {
   final Color color;
 
   @override
-  Widget build(BuildContext context) => Container(
-    padding: padding,
-    decoration: BoxDecoration(
-      color: color,
-      border: Border.all(color: const Color(0xFFD9C7B6)),
+  Widget build(BuildContext context) => Material(
+    color: color,
+    shape: RoundedRectangleBorder(
+      side: const BorderSide(color: Color(0xFFD9C7B6)),
       borderRadius: BorderRadius.circular(16),
     ),
-    child: child,
+    child: Padding(padding: padding, child: child),
   );
 }
 

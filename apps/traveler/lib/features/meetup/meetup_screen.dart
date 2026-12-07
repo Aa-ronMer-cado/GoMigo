@@ -13,11 +13,13 @@ class MeetupScreen extends StatelessWidget {
     required this.client,
     required this.booking,
     required this.amigo,
+    this.navigation,
   });
 
   final SupabaseClient client;
   final Map<String, dynamic> booking;
   final Map<String, dynamic> amigo;
+  final Widget? navigation;
 
   @override
   Widget build(BuildContext context) => BookingMeetupScreen(
@@ -26,5 +28,6 @@ class MeetupScreen extends StatelessWidget {
     companionName: amigo['display_name'] as String? ?? 'Amigo',
     avatar: AmigoPhoto(amigo, width: 52, height: 52, radius: 26),
     header: travelerHeader,
+    navigation: navigation,
   );
 }
