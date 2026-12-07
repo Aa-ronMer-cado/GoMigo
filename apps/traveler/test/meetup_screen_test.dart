@@ -33,10 +33,12 @@ void main() {
     (const Size(320, 640), 1.6),
   ]) {
     testWidgets(
-      'meetup details and opt-ins at ${size.width} and ${scale}x text',
+      'meetup details and route control at ${size.width} and ${scale}x text',
       (tester) async {
-        await tester.binding.setSurfaceSize(size);
-        addTearDown(() => tester.binding.setSurfaceSize(null));
+        tester.view.physicalSize = size;
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
         final now = DateTime.now().toUtc();
         const location = MethodChannel('flutter.baseflow.com/geolocator');
         const updates = MethodChannel(
@@ -128,37 +130,24 @@ void main() {
         await tester.tap(shortcut);
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 400));
-        final switches = tester.widgetList<SwitchListTile>(
-          find.byType(SwitchListTile),
-        );
-        expect(switches.length, 2);
-        expect(
-          switches.every((tile) => !tile.value && tile.onChanged != null),
-          isTrue,
-        );
+        final route = find.widgetWithText(SwitchListTile, 'Trip route');
+        expect(find.byType(SwitchListTile), findsOneWidget);
+        expect(route, findsOneWidget);
+        expect(tester.widget<SwitchListTile>(route).value, isFalse);
+        expect(tester.widget<SwitchListTile>(route).onChanged, isNotNull);
+        expect(find.text('Waiting for a location update…'), findsOneWidget);
         expect(writes, isEmpty);
         if (scale == 1) {
-          final share = find.text('Share my location');
-          await tester.ensureVisible(share);
-          await tester.tap(share);
-          await tester.pump();
-          await tester.pump(const Duration(milliseconds: 350));
-          expect(find.text('Live location sharing is on'), findsOneWidget);
-          final route = find.text('Trip route');
           await tester.ensureVisible(route);
           await tester.tap(route);
           await tester.pump();
           await tester.pump(const Duration(milliseconds: 350));
-          expect(
-            tester
-                .widgetList<SwitchListTile>(find.byType(SwitchListTile))
-                .every((tile) => tile.value),
-            isTrue,
-          );
+          expect(tester.widget<SwitchListTile>(route).value, isTrue);
           expect(writes, contains('set_route_recording'));
           await tester.tap(route);
           await tester.pump();
-          expect(find.text('Live location sharing is on'), findsOneWidget);
+          expect(tester.widget<SwitchListTile>(route).value, isFalse);
+          expect(find.text('Waiting for a location update…'), findsOneWidget);
         }
         expect(tester.takeException(), isNull);
         await tester.pumpWidget(const SizedBox.shrink());

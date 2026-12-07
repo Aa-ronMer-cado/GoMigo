@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
+import 'package:gomigo_shared_widgets/peso_amount.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'amigo_booking_repository.dart';
@@ -21,6 +22,43 @@ const bookingGradient = LinearGradient(
 SvgPicture bookingAsset(String name) => SvgPicture.asset(
   'assets/figma/booking/$name.svg',
   excludeFromSemantics: true,
+);
+
+AppBar amigoWorkspaceHeader({
+  Widget? leading,
+  VoidCallback? onMessages,
+  VoidCallback? onNotifications,
+}) => AppBar(
+  leading: leading,
+  automaticallyImplyLeading: false,
+  backgroundColor: bookingSage,
+  foregroundColor: bookingInk,
+  elevation: 0,
+  title: Semantics(
+    label: 'GoMigo',
+    header: true,
+    child: Row(
+      children: [
+        bookingAsset('brand_mark'),
+        const SizedBox(width: 8),
+        Flexible(child: bookingAsset('brand_word')),
+      ],
+    ),
+  ),
+  actions: [
+    if (onMessages != null)
+      IconButton(
+        tooltip: 'Messages',
+        onPressed: onMessages,
+        icon: bookingAsset('message'),
+      ),
+    if (onNotifications != null)
+      IconButton(
+        tooltip: 'Booking notifications',
+        onPressed: onNotifications,
+        icon: bookingAsset('notification_bell'),
+      ),
+  ],
 );
 
 AppBar bookingHeader(BuildContext context, String title) => AppBar(
@@ -73,14 +111,7 @@ InputDecoration bookingInput(String hint) => InputDecoration(
   ),
 );
 
-String bookingPesos(int amount) {
-  final digits = (amount.abs() ~/ 100).toString().replaceAllMapped(
-    RegExp(r'\B(?=(\d{3})+(?!\d))'),
-    (_) => ',',
-  );
-  final decimals = (amount.abs() % 100).toString().padLeft(2, '0');
-  return '${amount < 0 ? '−' : ''}₱$digits.$decimals';
-}
+String bookingPesos(int amount) => formatPesoAmount(amount);
 
 DateTime bookingPhilippineTime(DateTime value) =>
     value.toUtc().add(const Duration(hours: 8));

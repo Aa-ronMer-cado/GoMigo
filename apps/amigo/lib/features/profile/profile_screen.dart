@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:gomigo_shared_widgets/device_location.dart';
+import 'package:gomigo_shared_widgets/meetup.dart';
 import 'package:gomigo_shared_widgets/password_settings.dart';
 import 'package:gomigo_shared_widgets/profile_editing.dart';
 
@@ -558,7 +559,7 @@ class _HelpScreen extends StatelessWidget {
           title: Text('When does GoMigo share my location?'),
           children: [
             _HelpAnswer(
-              'You choose to share from the meetup map. You can stop at any time, and the app stops sharing when you leave the map.',
+              '${BookingLocationStatus.description} You can choose to record your trip on the meetup map.',
             ),
           ],
         ),

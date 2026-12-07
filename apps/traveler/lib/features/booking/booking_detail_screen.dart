@@ -10,6 +10,7 @@ import '../chat/chat_screen.dart';
 import '../discovery/amigo_photo.dart';
 import '../meetup/meetup_screen.dart';
 import '../payments/test_payment_repository.dart';
+import 'booking_price_card.dart';
 import 'booking_repository.dart';
 import 'booking_status_view.dart';
 import 'review_screen.dart';
@@ -161,6 +162,18 @@ class _BookingDetailScreenState extends State<BookingDetailScreen>
     return '${MaterialLocalizations.of(context).formatMediumDate(time)} · ${TimeOfDay.fromDateTime(time).format(context)} PHT';
   }
 
+  Widget _detail(String label, String value) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Text(label, style: const TextStyle(fontSize: 12, color: travelerInk)),
+      const SizedBox(height: 2),
+      Text(
+        value,
+        style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+      ),
+    ],
+  );
+
   @override
   Widget build(BuildContext context) => StreamBuilder(
     stream: _updates,
@@ -213,24 +226,25 @@ class _BookingDetailScreenState extends State<BookingDetailScreen>
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Text('Starts ${_schedule(start)}'),
-              Text('Ends ${_schedule(end)}'),
-              const SizedBox(height: 8),
-              Text(_booking['meeting_label'] as String),
-              if ((_booking['notes'] as String? ?? '').isNotEmpty)
-                Text(_booking['notes'] as String),
+              _detail('Starts', _schedule(start)),
+              const SizedBox(height: 10),
+              _detail('Ends', _schedule(end)),
+              const SizedBox(height: 10),
+              _detail('Meeting point', _booking['meeting_label'] as String),
+              if ((_booking['notes'] as String? ?? '').isNotEmpty) ...[
+                const SizedBox(height: 10),
+                _detail('Trip plans', _booking['notes'] as String),
+              ],
               if (_booking['decline_reason'] case final String reason)
-                Text(reason),
-              const Divider(),
-              Text('Amigo time  ${pesos(_booking['subtotal_centavos'])}'),
-              Text('Service fee  ${pesos(_booking['fee_centavos'])}'),
-              Text(
-                'Total  ${pesos(_booking['total_centavos'])}',
-                style: const TextStyle(fontWeight: FontWeight.w900),
-              ),
+                Padding(
+                  padding: const EdgeInsets.only(top: 10),
+                  child: _detail('Decline reason', reason),
+                ),
             ],
           ),
         ),
+        const SizedBox(height: 12),
+        BookingPriceCard(booking: _booking, title: 'Booking price'),
         const SizedBox(height: 12),
         FutureBuilder(
           future: _demo,
@@ -278,8 +292,9 @@ class _BookingDetailScreenState extends State<BookingDetailScreen>
           },
         ),
         if (status == 'pending' || status == 'accepted')
-          TravelerCard(
-            child: BookingLocationConsent(booking: _booking, amigoView: false),
+          Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: BookingLocationStatus(booking: _booking),
           ),
         if (status == 'accepted') ...[
           Text(

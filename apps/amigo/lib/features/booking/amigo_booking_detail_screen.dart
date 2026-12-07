@@ -228,7 +228,10 @@ class _AmigoBookingDetailScreenState extends State<AmigoBookingDetailScreen> {
             const SizedBox(height: 20),
             _PriceBreakdown(booking: booking),
             const SizedBox(height: 16),
-            BookingLocationConsent(booking: booking.row, amigoView: true),
+            if (pending || booking.status == 'accepted') ...[
+              BookingLocationStatus(booking: booking.row, amigoView: true),
+              const SizedBox(height: 16),
+            ],
             if (booking.declineReason case final String reason)
               Padding(
                 padding: const EdgeInsets.only(bottom: 12),
@@ -421,12 +424,15 @@ class _PriceBreakdown extends StatelessWidget {
       ),
       const SizedBox(width: 6),
       Flexible(
-        child: Text(
-          bookingPesos(amount),
-          textAlign: TextAlign.end,
-          style: const TextStyle(
-            color: bookingInk,
-            fontWeight: FontWeight.w900,
+        child: Align(
+          alignment: AlignmentDirectional.centerEnd,
+          child: Text(
+            bookingPesos(amount),
+            textAlign: TextAlign.end,
+            style: const TextStyle(
+              color: bookingInk,
+              fontWeight: FontWeight.w900,
+            ),
           ),
         ),
       ),

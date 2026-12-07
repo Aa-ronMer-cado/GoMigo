@@ -46,6 +46,8 @@ class MeetupMap extends StatefulWidget {
     this.onPointSelected,
     this.userAgentPackageName = 'com.gomigo.traveler',
     this.locationControlsTop = 10,
+    this.topOverlay,
+    this.bottomOverlay,
     this.locateDevice = _devicePoint,
     this.locationRequired = false,
     this.showDeviceMarker = true,
@@ -59,6 +61,8 @@ class MeetupMap extends StatefulWidget {
   final ValueChanged<LatLng>? onPointSelected;
   final String userAgentPackageName;
   final double locationControlsTop;
+  final Widget? topOverlay;
+  final Widget? bottomOverlay;
   final Future<LatLng> Function(bool requestPermission) locateDevice;
   final bool locationRequired;
   final bool showDeviceMarker;
@@ -97,7 +101,9 @@ class _MeetupMapState extends State<MeetupMap> with WidgetsBindingObserver {
     if (state == AppLifecycleState.resumed) {
       _foreground = true;
       if (ModalRoute.isCurrentOf(context) != false) {
-        unawaited(_locate(recenter: _currentPosition == null));
+        unawaited(
+          _locate(recenter: _currentPosition == null && !widget.enableFollow),
+        );
       }
     } else if (state == AppLifecycleState.hidden ||
         state == AppLifecycleState.paused ||
@@ -127,8 +133,9 @@ class _MeetupMapState extends State<MeetupMap> with WidgetsBindingObserver {
         _currentPosition = point;
         _locationError = null;
       });
-      if (recenter || _following)
+      if (recenter || _following) {
         _controller.move(point, _controller.camera.zoom);
+      }
     } on DeviceLocationException catch (error) {
       if (mounted) {
         setState(() {
@@ -171,6 +178,44 @@ class _MeetupMapState extends State<MeetupMap> with WidgetsBindingObserver {
   Widget build(BuildContext context) {
     final locked = widget.locationRequired && _currentPosition == null;
     final settings = _locationError?.settings;
+    final recenter = Material(
+      color: Colors.white,
+      shape: const CircleBorder(),
+      child: IconButton(
+        tooltip: widget.enableFollow
+            ? (_following
+                  ? 'Stop following your location'
+                  : 'Follow your location')
+            : 'Recenter on your current location',
+        isSelected: widget.enableFollow ? _following : null,
+        style: IconButton.styleFrom(
+          backgroundColor: _following ? const Color(0xFFC6D4AE) : null,
+        ),
+        onPressed: _locating
+            ? null
+            : () {
+                if (widget.enableFollow) {
+                  setState(() => _following = !_following);
+                  if (!_following) return;
+                }
+                unawaited(
+                  _locate(
+                    recenter: !widget.enableFollow,
+                    requestPermission: true,
+                  ),
+                );
+              },
+        icon: _locating
+            ? const SizedBox.square(
+                dimension: 20,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              )
+            : SvgPicture.asset(
+                'assets/figma/locate_fixed.svg',
+                package: 'gomigo_shared_widgets',
+              ),
+      ),
+    );
     return ClipRRect(
       borderRadius: BorderRadius.circular(18),
       child: Stack(
@@ -192,8 +237,9 @@ class _MeetupMapState extends State<MeetupMap> with WidgetsBindingObserver {
                   ),
                   onTap: (_, point) => widget.onPointSelected?.call(point),
                   onPositionChanged: (_, gesture) {
-                    if (gesture && _following)
+                    if (gesture && _following) {
                       setState(() => _following = false);
+                    }
                   },
                   onMapReady: () {
                     _ready = true;
@@ -238,121 +284,29 @@ class _MeetupMapState extends State<MeetupMap> with WidgetsBindingObserver {
                         ),
                     ],
                   ),
-                  if (_tileError)
-                    const Align(
-                      alignment: Alignment.topCenter,
-                      child: Padding(
-                        padding: EdgeInsets.all(8),
-                        child: Chip(
-                          label: Text('Some map tiles could not load'),
-                        ),
-                      ),
-                    ),
-                  if (widget.enableFollow)
-                    Align(
-                      alignment: Alignment.bottomRight,
-                      child: Material(
-                        color: Colors.white,
-                        child: InkWell(
-                          onTap: () => launchUrl(
-                            Uri.https('www.openstreetmap.org', '/copyright'),
-                            mode: LaunchMode.externalApplication,
-                          ),
-                          child: const Padding(
-                            padding: EdgeInsets.symmetric(
-                              horizontal: 6,
-                              vertical: 2,
-                            ),
-                            child: Text(
-                              '\u00a9 OpenStreetMap contributors',
-                              style: TextStyle(fontSize: 11),
-                            ),
-                          ),
-                        ),
-                      ),
-                    )
-                  else
-                    SimpleAttributionWidget(
-                      source: const Text('OpenStreetMap contributors'),
-                      onTap: () async => launchUrl(
-                        Uri.https('www.openstreetmap.org', '/copyright'),
-                        mode: LaunchMode.externalApplication,
-                      ),
-                    ),
-                  Positioned(
-                    top: widget.locationControlsTop,
-                    right: 10,
+                  Align(
+                    alignment: Alignment.bottomRight,
                     child: Material(
-                      color: Colors.white,
-                      shape: const CircleBorder(),
-                      child: IconButton(
-                        tooltip: widget.enableFollow
-                            ? (_following
-                                  ? 'Stop following your location'
-                                  : 'Follow your location')
-                            : 'Recenter on your current location',
-                        isSelected: widget.enableFollow ? _following : null,
-                        style: IconButton.styleFrom(
-                          backgroundColor: _following
-                              ? const Color(0xFFC6D4AE)
-                              : null,
+                      color: Theme.of(context).colorScheme.surface,
+                      child: InkWell(
+                        onTap: () => launchUrl(
+                          Uri.https('www.openstreetmap.org', '/copyright'),
+                          mode: LaunchMode.externalApplication,
                         ),
-                        onPressed: _locating
-                            ? null
-                            : () {
-                                if (widget.enableFollow) {
-                                  setState(() => _following = !_following);
-                                  if (!_following) return;
-                                }
-                                unawaited(
-                                  _locate(
-                                    recenter: !widget.enableFollow,
-                                    requestPermission: true,
-                                  ),
-                                );
-                              },
-                        icon: _locating
-                            ? const SizedBox.square(
-                                dimension: 20,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                ),
-                              )
-                            : SvgPicture.asset(
-                                'assets/figma/locate_fixed.svg',
-                                package: 'gomigo_shared_widgets',
-                              ),
+                        child: const Padding(
+                          padding: EdgeInsets.symmetric(
+                            horizontal: 5,
+                            vertical: 3,
+                          ),
+                          child: Text(
+                            '© OpenStreetMap contributors',
+                            style: TextStyle(fontSize: 10),
+                            textAlign: TextAlign.end,
+                          ),
+                        ),
                       ),
                     ),
                   ),
-                  if (_locationError case final error?)
-                    if (!locked)
-                      Positioned(
-                        left: 8,
-                        right: 60,
-                        top: widget.locationControlsTop,
-                        child: Semantics(
-                          liveRegion: true,
-                          child: Material(
-                            color: Colors.white,
-                            borderRadius: BorderRadius.circular(12),
-                            child: Padding(
-                              padding: const EdgeInsets.all(8),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(error.message),
-                                  if (settings != null)
-                                    TextButton(
-                                      onPressed: () => _openSettings(settings),
-                                      child: Text(settings.label),
-                                    ),
-                                ],
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
                 ],
               ),
             ),
@@ -360,7 +314,10 @@ class _MeetupMapState extends State<MeetupMap> with WidgetsBindingObserver {
           if (locked)
             Material(
               color: const Color(0xFFE6EAD9),
-              child: Center(
+              child: Align(
+                alignment: widget.bottomOverlay == null
+                    ? Alignment.center
+                    : const Alignment(0, -.25),
                 child: SingleChildScrollView(
                   padding: const EdgeInsets.all(16),
                   child: Column(
@@ -393,6 +350,70 @@ class _MeetupMapState extends State<MeetupMap> with WidgetsBindingObserver {
                   ),
                 ),
               ),
+            ),
+          if (!locked)
+            Positioned(
+              top: widget.locationControlsTop,
+              left: 8,
+              right: widget.bottomOverlay == null ? 64 : 8,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (widget.topOverlay case final overlay?) overlay,
+                  if (_tileError)
+                    const Align(
+                      child: Chip(label: Text('Some map tiles could not load')),
+                    ),
+                  if (_locationError case final error?)
+                    Semantics(
+                      liveRegion: true,
+                      child: Material(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(12),
+                        child: Padding(
+                          padding: const EdgeInsets.all(8),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(error.message),
+                              if (settings != null)
+                                TextButton(
+                                  onPressed: () => _openSettings(settings),
+                                  child: Text(settings.label),
+                                ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          if (widget.bottomOverlay case final overlay?)
+            Positioned(
+              left: 8,
+              right: 8,
+              bottom: 30,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (!locked) ...[
+                    Align(
+                      alignment: AlignmentDirectional.centerEnd,
+                      child: recenter,
+                    ),
+                    const SizedBox(height: 8),
+                  ],
+                  overlay,
+                ],
+              ),
+            )
+          else if (!locked)
+            Positioned(
+              top: widget.locationControlsTop,
+              right: 10,
+              child: recenter,
             ),
         ],
       ),

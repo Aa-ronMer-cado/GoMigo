@@ -35,7 +35,7 @@
 		<string>location</string>
 	</array>
 	<key>NSLocationWhenInUseUsageDescription</key>
-	<string>Use your location for service areas and meetups, and share it or record a route when you turn those on.</string>
+	<string>Set your service area and share your location with your Traveler during accepted meetups while GoMigo is open.</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

@@ -35,7 +35,7 @@
 		<string>location</string>
 	</array>
 	<key>NSLocationWhenInUseUsageDescription</key>
-	<string>Pin a meetup and use location sharing or trip recording when you turn those features on.</string>
+	<string>Find nearby Amigos, pin a meetup, and share your location with your Amigo during accepted meetups while GoMigo is open.</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

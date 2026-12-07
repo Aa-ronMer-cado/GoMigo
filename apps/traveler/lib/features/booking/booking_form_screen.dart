@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:gomigo_shared_widgets/meetup.dart' show BookingLocationStatus;
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:uuid/uuid.dart';
 
@@ -6,6 +7,7 @@ import '../../navigation/traveler_ui.dart';
 import '../discovery/amigo_photo.dart';
 import '../discovery/discovery_repository.dart';
 import '../meetup/meetup_map.dart';
+import 'booking_price_card.dart';
 import 'booking_repository.dart';
 
 class BookingFormScreen extends StatefulWidget {
@@ -298,67 +300,6 @@ class _BookingFormScreenState extends State<BookingFormScreen> {
     ),
   );
 
-  Widget _estimate() => Container(
-    decoration: BoxDecoration(
-      color: Colors.white,
-      border: Border.all(color: travelerBorder),
-      borderRadius: BorderRadius.circular(15),
-    ),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 4),
-          decoration: BoxDecoration(
-            color: const Color(0xFFECDED2),
-            borderRadius: BorderRadius.circular(13),
-          ),
-          child: const Text(
-            'Estimated Price',
-            style: TextStyle(
-              color: travelerInk,
-              fontSize: 19.5,
-              fontWeight: FontWeight.w800,
-            ),
-          ),
-        ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(13, 10, 13, 15),
-          child: Column(
-            children: [
-              _amount('Amigo time', _quote?['subtotal_centavos']),
-              _amount('Service fee', _quote?['fee_centavos']),
-              const Divider(height: 15),
-              _amount('Total', _quote?['total_centavos'], total: true),
-            ],
-          ),
-        ),
-      ],
-    ),
-  );
-
-  Widget _amount(String label, Object? cents, {bool total = false}) => Row(
-    crossAxisAlignment: CrossAxisAlignment.start,
-    children: [
-      Expanded(
-        child: Text(
-          label,
-          style: TextStyle(
-            fontSize: total ? 19 : 18,
-            fontWeight: total ? FontWeight.w800 : FontWeight.w400,
-          ),
-        ),
-      ),
-      Text(
-        cents == null ? '—' : pesos(cents),
-        style: TextStyle(
-          fontSize: total ? 19 : 18,
-          fontWeight: total ? FontWeight.w800 : FontWeight.w700,
-        ),
-      ),
-    ],
-  );
-
   @override
   Widget build(BuildContext context) {
     final material = MaterialLocalizations.of(context);
@@ -519,7 +460,14 @@ class _BookingFormScreenState extends State<BookingFormScreen> {
                     ),
                   ),
                   const SizedBox(height: 23),
-                  _estimate(),
+                  BookingPriceCard(booking: _quote, title: 'Estimated Price'),
+                  if (_quote != null) ...[
+                    const SizedBox(height: 10),
+                    const Text(
+                      BookingLocationStatus.description,
+                      style: TextStyle(fontSize: 13, color: travelerInk),
+                    ),
+                  ],
                   if (_error != null)
                     Padding(
                       padding: const EdgeInsets.only(top: 10),
