@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:gomigo_shared_widgets/booking_chat_presence.dart';
 import 'package:uuid/uuid.dart';
 
 import '../../navigation/traveler_ui.dart';
@@ -91,165 +92,126 @@ class _ChatScreenState extends State<ChatScreen> {
   Widget build(BuildContext context) {
     final amigo = widget.amigo;
     final demo = widget.demoEnabled && amigo['is_test'] == true;
-    final available = amigo['available'] == true;
     return Scaffold(
       backgroundColor: const Color(0xFFFDF9F6),
       bottomNavigationBar: MediaQuery.viewInsetsOf(context).bottom == 0
           ? widget.bottomNavigationBar
           : null,
-      appBar: AppBar(
-        toolbarHeight: 80.4,
-        leadingWidth: 54,
-        titleSpacing: 0,
-        elevation: 0,
-        scrolledUnderElevation: 0,
-        backgroundColor: const Color(0xFFEBDDD2),
-        foregroundColor: travelerInk,
-        leading: IconButton(
-          tooltip: MaterialLocalizations.of(context).backButtonTooltip,
-          icon: const TravelerAsset('finding_chevron_backward', size: 29),
-          onPressed: () => Navigator.maybePop(context),
-        ),
-        title: Row(
-          children: [
-            Stack(
-              children: [
-                AmigoPhoto(amigo, width: 63, height: 63, radius: 40),
-                if (available)
-                  const Positioned(
-                    right: 0,
-                    bottom: 8,
-                    child: TravelerAsset(
-                      'chat_available',
-                      size: 16,
-                      height: 15,
-                    ),
-                  ),
-              ],
+      body: Column(
+        children: [
+          BookingChatHeader(
+            client: widget.repository.client,
+            bookingId: _bookingId,
+            name: amigo['display_name'] as String? ?? 'Amigo',
+            avatar: AmigoPhoto(amigo, width: 63, height: 63, radius: 40),
+            background: const Color(0xFFEBDDD2),
+            foreground: travelerInk,
+            demo: demo,
+            backButton: IconButton(
+              tooltip: MaterialLocalizations.of(context).backButtonTooltip,
+              icon: const TravelerAsset('finding_chevron_backward', size: 29),
+              onPressed: () => Navigator.maybePop(context),
             ),
-            const SizedBox(width: 13),
-            Expanded(
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    amigo['display_name'] as String? ?? 'Amigo',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      fontFamily: 'Nunito Sans',
-                      fontSize: 18.09,
-                      color: travelerInk,
-                      fontWeight: FontWeight.w900,
-                    ),
-                  ),
-                  const SizedBox(height: 3),
-                  Text(
-                    demo
-                        ? 'Demo booking chat'
-                        : available
-                        ? 'Available'
-                        : 'Booking chat',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      fontFamily: 'Nunito Sans',
-                      fontSize: 11.5,
-                      fontWeight: FontWeight.w200,
-                      color: travelerInk,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
-      body: SafeArea(
-        child: StreamBuilder<List<BookingRow>>(
-          stream: _bookingUpdates,
-          builder: (context, snapshot) {
-            if (snapshot.hasError) {
-              return TravelerError(
-                'Could not load the booking.',
-                onRetry: () {
-                  setState(
-                    () => _bookingUpdates = widget.repository.watch(_bookingId),
-                  );
-                },
-              );
-            }
-            final rows = snapshot.data;
-            if (rows == null)
-              return const Center(child: CircularProgressIndicator());
-            final status = rows.isEmpty ? null : rows.first['status'];
-            if (status != 'accepted' && status != 'completed') {
-              return const TravelerError(
-                'Chat is available for accepted and completed bookings.',
-              );
-            }
-            final canSend = status == 'accepted';
-            return Column(
-              children: [
-                Expanded(
-                  child: StreamBuilder<List<BookingRow>>(
-                    stream: _messages,
-                    builder: (context, snapshot) {
-                      if (snapshot.hasError) {
-                        return TravelerError(
-                          'Could not load messages.',
-                          onRetry: () {
-                            setState(
-                              () => _messages = widget.repository.messages(
-                                _bookingId,
-                              ),
-                            );
-                          },
-                        );
-                      }
-                      final messages = snapshot.data;
-                      if (messages == null)
-                        return const Center(child: CircularProgressIndicator());
-                      if (messages.isEmpty) {
-                        return Center(
-                          child: Text(
-                            canSend
-                                ? 'Start the conversation.'
-                                : 'No messages for this trip.',
+          ),
+          Expanded(
+            child: SafeArea(
+              top: false,
+              child: StreamBuilder<List<BookingRow>>(
+                stream: _bookingUpdates,
+                builder: (context, snapshot) {
+                  if (snapshot.hasError) {
+                    return TravelerError(
+                      'Could not load the booking.',
+                      onRetry: () {
+                        setState(
+                          () => _bookingUpdates = widget.repository.watch(
+                            _bookingId,
                           ),
                         );
-                      }
-                      return ListView.builder(
-                        reverse: true,
-                        padding: const EdgeInsets.fromLTRB(24, 12, 24, 12),
-                        itemCount: messages.length,
-                        itemBuilder: (context, index) =>
-                            _message(messages[index]),
-                      );
-                    },
-                  ),
-                ),
-                if (canSend) ...[
-                  if (demo)
-                    TextButton(
-                      onPressed: _simulating ? null : _simulateReply,
-                      child: Text(
-                        _simulating ? 'Simulating…' : 'Simulate Amigo reply',
+                      },
+                    );
+                  }
+                  final rows = snapshot.data;
+                  if (rows == null)
+                    return const Center(child: CircularProgressIndicator());
+                  final status = rows.isEmpty ? null : rows.first['status'];
+                  if (status != 'accepted' && status != 'completed') {
+                    return const TravelerError(
+                      'Chat is available for accepted and completed bookings.',
+                    );
+                  }
+                  final canSend = status == 'accepted';
+                  return Column(
+                    children: [
+                      Expanded(
+                        child: StreamBuilder<List<BookingRow>>(
+                          stream: _messages,
+                          builder: (context, snapshot) {
+                            if (snapshot.hasError) {
+                              return TravelerError(
+                                'Could not load messages.',
+                                onRetry: () {
+                                  setState(
+                                    () => _messages = widget.repository
+                                        .messages(_bookingId),
+                                  );
+                                },
+                              );
+                            }
+                            final messages = snapshot.data;
+                            if (messages == null)
+                              return const Center(
+                                child: CircularProgressIndicator(),
+                              );
+                            if (messages.isEmpty) {
+                              return Center(
+                                child: Text(
+                                  canSend
+                                      ? 'Start the conversation.'
+                                      : 'No messages for this trip.',
+                                ),
+                              );
+                            }
+                            return ListView.builder(
+                              reverse: true,
+                              padding: const EdgeInsets.fromLTRB(
+                                24,
+                                12,
+                                24,
+                                12,
+                              ),
+                              itemCount: messages.length,
+                              itemBuilder: (context, index) =>
+                                  _message(messages[index]),
+                            );
+                          },
+                        ),
                       ),
-                    ),
-                  _buildComposer(),
-                ] else
-                  const Padding(
-                    padding: EdgeInsets.all(20),
-                    child: Text(
-                      'This trip is complete. You can still read your messages.',
-                    ),
-                  ),
-              ],
-            );
-          },
-        ),
+                      if (canSend) ...[
+                        if (demo)
+                          TextButton(
+                            onPressed: _simulating ? null : _simulateReply,
+                            child: Text(
+                              _simulating
+                                  ? 'Simulating…'
+                                  : 'Simulate Amigo reply',
+                            ),
+                          ),
+                        _buildComposer(),
+                      ] else
+                        const Padding(
+                          padding: EdgeInsets.all(20),
+                          child: Text(
+                            'This trip is complete. You can still read your messages.',
+                          ),
+                        ),
+                    ],
+                  );
+                },
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }

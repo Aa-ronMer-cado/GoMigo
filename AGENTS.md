@@ -82,13 +82,13 @@ Keep navigation predictable and preserve back behavior and session restoration. 
 
 1. Onboarding covers optional location access, account signup or login, front and back ID submission, review status, and a walkthrough.
 2. **Find a Migo** uses device location to show verified Amigos whose public service area is within 20 km, closest first. **Browse all areas** supports browsing without location. Discovery includes search, filters, favorites, and Amigo profiles with reviews.
-3. Travelers request a date, start and end time, meeting point, and optional activity notes. Supabase calculates the quote. Booking history displays pending, accepted, declined, cancelled, and completed bookings, including decline reasons when supplied. Accepted bookings can open Xendit test checkout.
+3. Travelers request a date, start and end time, meeting point, and optional activity notes. Supabase calculates the quote. Home shows accepted and active sessions, as well as pending requests and declined requests with their details. Booking History shows completed and cancelled bookings. Accepted bookings can open Xendit test checkout.
 4. Booking details link to chat, the shared meetup map, session controls with a countdown, and post-trip ratings and reviews. Travelers can edit their display name, open settings and help, or sign out from Profile. The payment methods screen explains test checkout.
 
 ### Amigo
 
 1. Onboarding covers optional location access, account signup or login, front and back ID submission, and review status. Approved Amigos can publish a discovery profile with a photo, description, languages, interests, age, gender, hourly rate, and an approximate public service area.
-2. The dashboard shows availability and incoming requests. An Amigo can review the Traveler, time, meeting point, notes, and quote, then accept or decline with a reason. Both apps use the same booking records and history.
+2. The dashboard shows availability, incoming requests, and accepted and active sessions. An Amigo can review the Traveler, time, meeting point, notes, and quote, then accept or decline with a reason. Both apps use the same booking records and show only completed and cancelled bookings in Booking History.
 3. Amigo booking details use the same chat, meetup, session, and trip review data as Traveler. Profile includes received ratings and reviews, settings, help, and logout.
 4. Earnings come from completed sandbox bookings. Payout methods, balances, and withdrawals are simulated.
 
@@ -101,7 +101,7 @@ The site requires a confirmed reviewer account with the `reviewer` profile role 
 ## Data, security, and integrations
 
 - Use the same booking and session records for both apps. Validate the actor, state transitions, times, and availability on the trusted backend. Prevent overlapping accepted bookings and account for concurrent requests and retries.
-- Current demo quotes prorate the configured hourly rate by the minute, with a zero service fee and durations from one minute to eight hours. Either participant can start a paid, accepted session from 15 minutes before the scheduled start until the scheduled end, or complete an active session. Paid bookings require a refund decision before cancellation can be offered.
+- Current demo quotes prorate the configured hourly rate by the minute, with a zero service fee and durations from one minute to eight hours. Either participant can manually start a paid, accepted session from 15 minutes before the scheduled start until the scheduled end, or complete an active session. Either participant can cancel a pending or accepted booking before it starts. Close any open test checkout first. Paid bookings require a refund decision before cancellation.
 - Compute and store authoritative prices and fees on the backend. Handle payment-provider callbacks safely and idempotently. Never mark a booking as paid based solely on a client redirect or a client-provided amount. Use test mode for demos.
 - Keep Xendit secrets in Supabase Edge Functions. Preserve reconciliation for existing Maya and PayMongo attempts when changing checkout. Traveler uses Xendit for new checkouts and can refresh existing Maya attempts.
 - Keep ID images private and accessible only to authorized reviewers and any explicitly permitted owner access. Protect reviewer actions and record the reviewer and decision time. Do not expose private IDs in public URLs, logs, screenshots, or sample data.

@@ -21,10 +21,20 @@ class BookingRepository {
   Stream<List<BookingRow>> watch(String id) =>
       client.from('bookings').stream(primaryKey: ['id']).eq('id', id);
 
+  Future<BookingRow?> findBooking(String id) => client
+      .from('bookings')
+      .select()
+      .eq('id', id)
+      .eq('traveler_id', userId)
+      .maybeSingle();
+
   Stream<List<BookingRow>> session(String id) => client
       .from('booking_sessions')
       .stream(primaryKey: ['booking_id'])
       .eq('booking_id', id);
+
+  Future<BookingRow> cancel(String id) =>
+      client.rpc<BookingRow>('cancel_booking', params: {'p_booking_id': id});
 
   Future<BookingRow?> review(String id) async {
     final rows = await client.from('reviews').select().eq('booking_id', id);
@@ -65,6 +75,16 @@ class BookingRepository {
         .limit(1)
         .maybeSingle();
     return row != null;
+  }
+
+  Future<bool> hasOpenBooking() async {
+    final rows = await client
+        .from('bookings')
+        .select('id')
+        .eq('traveler_id', userId)
+        .inFilter('status', ['pending', 'accepted'])
+        .limit(1);
+    return rows.isNotEmpty;
   }
 
   Map<String, dynamic> _times(String amigo, DateTime start, DateTime end) => {

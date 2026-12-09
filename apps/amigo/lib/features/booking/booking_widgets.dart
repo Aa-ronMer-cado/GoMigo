@@ -139,6 +139,7 @@ String bookingSchedule(BuildContext context, AmigoBooking booking) {
 String bookingStatus(String status) => switch (status) {
   'pending' => 'Pending',
   'accepted' => 'Accepted',
+  'active' => 'Active',
   'declined' => 'Declined',
   'cancelled' => 'Cancelled',
   'completed' => 'Completed',

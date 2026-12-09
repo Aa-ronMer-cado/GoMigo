@@ -191,6 +191,27 @@ select is(public.respond_to_booking(current_setting('gomigo_test.booking_one')::
   'accepted', 'Amigo accepts the shared request');
 select is(public.respond_to_booking(current_setting('gomigo_test.booking_one')::uuid, 'accepted') ->> 'status',
   'accepted', 'Accept retries are idempotent');
+select lives_ok('select public.publish_booking_chat_presence()', 'Amigo can publish their presence');
+select is(public.online_booking_chat_peers(array[current_setting('gomigo_test.booking_one')::uuid]),
+  '{}'::uuid[], 'Your own heartbeat does not mark your chat peer online');
+set local request.jwt.claim.sub = '4aa00000-0000-4000-a000-000000000003';
+select is(public.online_booking_chat_peers(array[current_setting('gomigo_test.booking_one')::uuid]),
+  array[current_setting('gomigo_test.booking_one')::uuid], 'Traveler sees the actual Amigo heartbeat');
+select lives_ok('select public.publish_booking_chat_presence()', 'Traveler can publish their presence');
+set local request.jwt.claim.sub = '4aa00000-0000-4000-a000-000000000004';
+select is(public.online_booking_chat_peers(array[current_setting('gomigo_test.booking_one')::uuid]),
+  '{}'::uuid[], 'An unrelated Traveler cannot look up a peer’s presence');
+select is(public.online_booking_chat_peers(array[current_setting('gomigo_test.booking_two')::uuid]),
+  '{}'::uuid[], 'Presence is unavailable before a booking is accepted');
+set local request.jwt.claim.sub = '4aa00000-0000-4000-a000-000000000001';
+select is(public.online_booking_chat_peers(array[current_setting('gomigo_test.booking_one')::uuid]),
+  array[current_setting('gomigo_test.booking_one')::uuid], 'Amigo sees the actual Traveler heartbeat');
+reset role;
+update private.booking_chat_presence set seen_at = statement_timestamp() - interval '36 seconds'
+where user_id = '4aa00000-0000-4000-a000-000000000003';
+set local role authenticated;
+select is(public.online_booking_chat_peers(array[current_setting('gomigo_test.booking_one')::uuid]),
+  '{}'::uuid[], 'A heartbeat expires when the other app stops publishing');
 select throws_ok(
   $$select public.respond_to_booking(current_setting('gomigo_test.booking_two')::uuid, 'accepted')$$,
   '23P01', 'One of the participants already has an accepted booking at that time.',
@@ -218,7 +239,11 @@ reset role;
 set local role authenticated;
 set local request.jwt.claim.sub = '4aa00000-0000-4000-a000-000000000001';
 select lives_ok($$select public.start_booking_session(current_setting('gomigo_test.booking_one')::uuid)$$,
-  'Amigo starts the paid session');
+  'Amigo starts the paid session before either participant shares a location');
+select throws_ok(
+  $$select public.cancel_booking(current_setting('gomigo_test.booking_one')::uuid)$$,
+  'P0001', 'This booking can no longer be cancelled.', 'Amigo cannot cancel a started session'
+);
 select lives_ok($$select public.set_booking_location(current_setting('gomigo_test.booking_one')::uuid, 10.3167, 123.8907)$$,
   'Amigo can explicitly share a position');
 select lives_ok($$select public.set_route_recording(current_setting('gomigo_test.booking_one')::uuid, true)$$,
@@ -239,7 +264,16 @@ select is((select count(*) from public.booking_sessions), 0::bigint, 'Nonpartici
 
 set local request.jwt.claim.sub = '4aa00000-0000-4000-a000-000000000003';
 select is((select status from public.bookings where id = current_setting('gomigo_test.booking_one')::uuid),
-  'accepted', 'Traveler sees the Amigo’s accepted status');
+  'accepted', 'A running session retains the accepted booking status for meetup access');
+select is(
+  (select session_started_at from public.bookings where id = current_setting('gomigo_test.booking_one')::uuid),
+  (select started_at from public.booking_sessions where booking_id = current_setting('gomigo_test.booking_one')::uuid),
+  'The Traveler booking feed reports the same start time'
+);
+select throws_ok(
+  $$select public.cancel_booking(current_setting('gomigo_test.booking_one')::uuid)$$,
+  'P0001', 'This booking can no longer be cancelled.', 'Traveler cannot cancel a started session'
+);
 select is((select body from public.booking_messages where booking_id = current_setting('gomigo_test.booking_one')::uuid),
   'Test Amigo message', 'Traveler receives the same message');
 select is((select latitude from public.booking_locations where booking_id = current_setting('gomigo_test.booking_one')::uuid),
@@ -284,6 +318,39 @@ set local request.jwt.claim.sub = '4aa00000-0000-4000-a000-000000000004';
 select is((select count(*) from public.reviews where booking_id = current_setting('gomigo_test.booking_one')::uuid
     and author_role = 'amigo'),
   0::bigint, 'A third party cannot read the private Traveler review');
+
+set local request.jwt.claim.sub = '4aa00000-0000-4000-a000-000000000003';
+select set_config('gomigo_test.cancellable_1', public.create_booking(
+  current_setting('gomigo_test.amigo_id')::uuid,
+  now() + interval '2 hours', now() + interval '3 hours',
+  'Cancellation test meetup', 10.3167, 123.8907, '', gen_random_uuid()
+) ->> 'id', true);
+select is(public.cancel_booking(current_setting('gomigo_test.cancellable_1')::uuid) ->> 'status',
+  'cancelled', 'Traveler cancels a pending request');
+select set_config('gomigo_test.cancellable_2', public.create_booking(
+  current_setting('gomigo_test.amigo_id')::uuid,
+  now() + interval '2 hours', now() + interval '3 hours',
+  'Replacement meetup', 10.3167, 123.8907, '', gen_random_uuid()
+) ->> 'id', true);
+set local request.jwt.claim.sub = '4aa00000-0000-4000-a000-000000000002';
+select throws_ok(
+  $$select public.cancel_booking(current_setting('gomigo_test.cancellable_2')::uuid)$$,
+  '42501', null, 'An unrelated Amigo cannot cancel a booking'
+);
+set local request.jwt.claim.sub = '4aa00000-0000-4000-a000-000000000001';
+select is(public.cancel_booking(current_setting('gomigo_test.cancellable_1')::uuid) ->> 'status',
+  'cancelled', 'Assigned Amigo can retry a cancellation made by the Traveler');
+select is(public.respond_to_booking(current_setting('gomigo_test.cancellable_2')::uuid, 'accepted') ->> 'status',
+  'accepted', 'Amigo accepts the second request');
+select is(public.cancel_booking(current_setting('gomigo_test.cancellable_2')::uuid) ->> 'status',
+  'cancelled', 'Amigo cancels the accepted booking before start');
+set local request.jwt.claim.sub = '4aa00000-0000-4000-a000-000000000003';
+select is((select status from public.bookings where id = current_setting('gomigo_test.cancellable_2')::uuid),
+  'cancelled', 'Traveler sees the cancellation on the shared booking');
+select throws_ok(
+  $$select public.start_booking_session(current_setting('gomigo_test.cancellable_2')::uuid)$$,
+  'P0001', null, 'Cancelling a booking prevents a later start'
+);
 
 reset role;
 select * from finish();

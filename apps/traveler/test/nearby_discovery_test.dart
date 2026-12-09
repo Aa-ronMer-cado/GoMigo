@@ -45,7 +45,10 @@ class _TestRepository extends DiscoveryRepository {
   Future<Set<String>> favorites() async => {};
 
   @override
-  Future<List<Map<String, dynamic>>> reviews([String? amigo]) async => [];
+  Future<List<Map<String, dynamic>>> reviews([String? amigo]) async => [
+    {'amigo_id': 'Nearby Amigo', 'rating': 5},
+    {'amigo_id': 'Nearby Amigo', 'rating': 4},
+  ];
 }
 
 void main() {
@@ -135,6 +138,12 @@ void main() {
       expect(find.text('Nearby Amigo'), findsOneWidget);
       expect(find.text('About 1.1 km away'), findsOneWidget);
       expect(find.text('Distant Amigo'), findsNothing);
+      expect(find.text('4.5 (2)'), findsOneWidget);
+      expect(find.text('Walking'), findsOneWidget);
+      expect(find.text('English'), findsOneWidget);
+      expect(find.text('₱300/hr'), findsOneWidget);
+      expect(find.byTooltip('Save to favorites'), findsOneWidget);
+      expect(find.widgetWithText(FilledButton, 'View Profile'), findsOneWidget);
 
       expect(find.text('Gender'), findsNothing);
       expect(find.text('Activity'), findsNothing);

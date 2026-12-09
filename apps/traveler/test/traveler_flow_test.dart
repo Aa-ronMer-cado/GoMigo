@@ -2,9 +2,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:geolocator/geolocator.dart';
+import 'package:gomigo_shared_widgets/booking_lifecycle.dart';
+import 'package:gomigo_shared_widgets/booking_result_mark.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:traveler/features/booking/booking_history_screen.dart';
 import 'package:traveler/features/booking/booking_repository.dart';
+import 'package:traveler/features/home/dashboard_screen.dart';
 import 'package:traveler/features/onboarding/start_screen.dart';
 import 'package:traveler/features/onboarding/walkthrough_screen.dart';
 import 'package:traveler/features/verification/verification_repository.dart';
@@ -14,21 +17,57 @@ import 'package:traveler/navigation/traveler_ui.dart';
 class _HistoryClient extends Fake implements SupabaseClient {}
 
 class _HistoryRepository extends BookingRepository {
-  _HistoryRepository() : super(_HistoryClient());
+  _HistoryRepository({this.extraCompleted = 0}) : super(_HistoryClient());
+
+  final int extraCompleted;
+  String? unavailable;
+  String? opened;
+
+  @override
+  Future<BookingRow?> findBooking(String id) async {
+    opened = id;
+    return id == unavailable
+        ? null
+        : sampleBookings.firstWhere((booking) => booking['id'] == id);
+  }
 
   @override
   Stream<List<BookingRow>> history() => Stream.value([
-    for (final status in ['accepted', 'declined', 'cancelled'])
+    ...sampleBookings,
+    for (var index = 0; index < extraCompleted; index++)
+      {
+        ...sampleBookings[4],
+        'id': 'completed-$index',
+        'meeting_label': 'Past trip $index',
+      },
+  ]);
+
+  @override
+  Stream<List<BookingRow>> watch(String id) => Stream.value(
+    sampleBookings.where((booking) => booking['id'] == id).toList(),
+  );
+
+  static final sampleBookings = <BookingRow>[
+    for (final status in [
+      'accepted',
+      'active',
+      'declined',
+      'pending',
+      'completed',
+      'cancelled',
+    ])
       {
         'id': status,
         'amigo_id': 'amigo',
-        'status': status,
+        'status': status == 'active' ? 'accepted' : status,
+        'payment_status': 'unpaid',
+        if (status == 'active') 'session_started_at': '2026-11-28T00:31:00Z',
         'starts_at': '2026-11-28T00:30:00Z',
         'ends_at': '2026-11-28T00:40:00Z',
         'meeting_label': '$status meeting point',
         'total_centavos': 8333,
       },
-  ]);
+  ];
 
   @override
   Future<List<BookingRow>> amigos() async => [
@@ -37,6 +76,9 @@ class _HistoryRepository extends BookingRepository {
 
   @override
   Future<bool> demoEnabled() async => false;
+
+  @override
+  Future<BookingRow?> review(String id) async => null;
 
   @override
   Future<Map<String, double>> amigoRatings() async => {'amigo': 4.5};
@@ -161,7 +203,7 @@ void main() {
     (tester) async {
       await tester.binding.setSurfaceSize(const Size(320, 720));
       addTearDown(() => tester.binding.setSurfaceSize(null));
-      final repository = _HistoryRepository();
+      final repository = _HistoryRepository(extraCompleted: 6);
       await tester.pumpWidget(
         MaterialApp(
           builder: (context, child) => MediaQuery(
@@ -174,21 +216,127 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      expect(find.text('accepted meeting point'), findsOneWidget);
+      expect(find.text('completed meeting point'), findsOneWidget);
       expect(find.text('₱83.33'), findsWidgets);
-      await tester.scrollUntilVisible(find.text('declined meeting point'), 160);
-      expect(find.text('declined meeting point'), findsOneWidget);
-      expect(find.widgetWithText(ChoiceChip, 'Declined'), findsNothing);
-      final cancelled = find.widgetWithText(ChoiceChip, 'Cancelled');
-      await tester.scrollUntilVisible(cancelled.hitTestable(), -160);
+      for (final status in ['active', 'accepted', 'declined', 'pending']) {
+        expect(find.text('$status meeting point'), findsNothing);
+        expect(
+          find.widgetWithText(TextButton, statusLabel(status)),
+          findsNothing,
+        );
+      }
+      final cancelled = find.widgetWithText(TextButton, 'Cancelled');
       await tester.tap(cancelled);
       await tester.pumpAndSettle();
       expect(find.text('cancelled meeting point'), findsOneWidget);
-      expect(find.text('declined meeting point'), findsNothing);
-      expect(find.text('accepted meeting point'), findsNothing);
+      expect(find.text('completed meeting point'), findsNothing);
+      await tester.tap(find.widgetWithText(TextButton, 'Completed'));
+      await tester.pumpAndSettle();
+      expect(find.text('completed meeting point'), findsOneWidget);
+      expect(find.text('cancelled meeting point'), findsNothing);
+      final filters = find.byType(BookingHistoryFilters);
+      final position = tester.getTopLeft(filters);
+      await tester.drag(find.byType(ListView), const Offset(0, -450));
+      await tester.pumpAndSettle();
+      expect(tester.getTopLeft(filters), position);
+      expect(
+        tester.widget<BookingHistoryFilters>(filters).selected,
+        'completed',
+      );
+      for (final label in ['All', 'Completed', 'Cancelled']) {
+        expect(
+          find.widgetWithText(TextButton, label).hitTestable(),
+          findsOneWidget,
+        );
+      }
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets('Home opens each accessible booking from the updates bell', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(402, 900));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final repository = _HistoryRepository();
+    var openedDiscovery = false;
+    await tester.pumpWidget(
+      MaterialApp(
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(context).copyWith(disableAnimations: true),
+          child: child!,
+        ),
+        home: Builder(
+          builder: (context) => DashboardScreen(
+            onFindMigo: () => openedDiscovery = true,
+            onBookings: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) =>
+                    BookingHistoryScreen.updates(repository: repository),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('accepted meeting point'), findsNothing);
+    final findMigo = find.widgetWithText(FilledButton, 'Find a Migo');
+    await tester.ensureVisible(findMigo);
+    await tester.tap(findMigo);
+    expect(openedDiscovery, isTrue);
+
+    await tester.tap(find.byTooltip('Booking updates'));
+    await tester.pumpAndSettle();
+    const destinations = {
+      'accepted': 'Meetup map',
+      'active': 'Meetup map',
+      'declined': 'Booking Declined',
+      'pending': 'Waiting for confirmation',
+      'completed': 'Trip Complete',
+      'cancelled': 'Cancelled',
+    };
+    expect(find.text('Booking updates'), findsOneWidget);
+    for (final entry in destinations.entries) {
+      final card = find.text('${entry.key} meeting point');
+      await tester.scrollUntilVisible(card, 175);
+      await tester.ensureVisible(card);
+      await tester.pumpAndSettle();
+      await tester.tap(card);
+      await tester.pumpAndSettle();
+      expect(repository.opened, entry.key);
+      expect(find.text(entry.value), findsOneWidget);
+      expect(find.text('Booking History'), findsNothing);
+      if (entry.key == 'completed') {
+        expect(find.byType(BookingResultMark), findsOneWidget);
+        expect(find.text('Starts'), findsOneWidget);
+        expect(find.text('Ends'), findsOneWidget);
+        expect(find.textContaining(RegExp(r'^(Started|Ended) ')), findsNothing);
+        final review = find.text('Rate and Review');
+        await tester.scrollUntilVisible(review, 180);
+        await tester.ensureVisible(review);
+        await tester.tap(review);
+        await tester.pumpAndSettle();
+        expect(find.text('You made it!'), findsOneWidget);
+        expect(find.byType(BookingResultMark), findsOneWidget);
+        await tester.pageBack();
+        await tester.pumpAndSettle();
+      }
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+    }
+
+    repository.unavailable = 'accepted';
+    final missing = find.text('accepted meeting point');
+    await tester.scrollUntilVisible(missing, -175);
+    await tester.ensureVisible(missing);
+    await tester.pumpAndSettle();
+    await tester.tap(missing);
+    await tester.pumpAndSettle();
+    expect(find.text('This booking is unavailable.'), findsOneWidget);
+    expect(find.text('Booking updates'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 
   test('booking prices group thousands and preserve centavos', () {
     expect(pesos(150000), '₱1,500.00');

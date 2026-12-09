@@ -1,7 +1,9 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:gomigo_shared_widgets/booking_chat_presence.dart';
 import 'package:gomigo_design_system/gomigo_design_system.dart';
+import 'package:gomigo_shared_widgets/booking_lifecycle.dart';
 import 'package:gomigo_shared_widgets/meetup.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -97,7 +99,10 @@ class _GoMigoAppState extends State<GoMigoApp> {
     theme: goMigoTheme(),
     builder: (_, child) => _user == null
         ? child!
-        : BookingLocationScope(client: widget.client!, child: child!),
+        : BookingPresencePublisher(
+            client: widget.client!,
+            child: BookingLocationScope(client: widget.client!, child: child!),
+          ),
     home: _user == null
         ? _guest()
         : _TravelerHome(
@@ -176,6 +181,12 @@ class _TravelerHomeState extends State<_TravelerHome> {
     if (_checking) return;
     _checking = true;
     try {
+      final hasOpen = await _booking.hasOpenBooking();
+      if (!source.mounted) return;
+      if (hasOpen) {
+        notifyTraveler(source, openBookingMessage);
+        return;
+      }
       final verified = await _booking.verified();
       if (!source.mounted) return;
       final navigator = Navigator.of(source);
@@ -290,7 +301,15 @@ class _TravelerHomeState extends State<_TravelerHome> {
         ),
         _ => DashboardScreen(
           onFindMigo: () => setState(() => _tab = 1),
-          onBookings: () => setState(() => _tab = 2),
+          onBookings: () => Navigator.of(context).push(
+            MaterialPageRoute<void>(
+              builder: (_) => BookingHistoryScreen.updates(
+                repository: _booking,
+                routeNavigation: _routeNavigation,
+                onFindAmigo: () => _openTab(1),
+              ),
+            ),
+          ),
         ),
       };
       return PopScope(

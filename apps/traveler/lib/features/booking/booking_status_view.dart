@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:gomigo_shared_widgets/booking_result_mark.dart';
 
 import '../../navigation/traveler_ui.dart';
 import '../discovery/amigo_photo.dart';
@@ -15,6 +16,7 @@ class BookingStatusView extends StatelessWidget {
     required this.repository,
     required this.details,
     required this.onFindAmigo,
+    this.trailingAction,
     this.onRetry,
   });
 
@@ -23,6 +25,7 @@ class BookingStatusView extends StatelessWidget {
   final BookingRepository repository;
   final List<Widget> details;
   final VoidCallback onFindAmigo;
+  final Widget? trailingAction;
   final VoidCallback? onRetry;
 
   @override
@@ -61,6 +64,7 @@ class BookingStatusView extends StatelessWidget {
                     childrenPadding: const EdgeInsets.only(bottom: 16),
                     children: details,
                   ),
+                  if (trailingAction case final action?) action,
                 ],
               ),
             ),
@@ -221,12 +225,9 @@ class _DeclinedRequestState extends State<_DeclinedRequest> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Image.asset(
-            'assets/figma/booking_declined.png',
-            height: 206,
-            width: 206,
-            fit: BoxFit.contain,
-            excludeFromSemantics: true,
+          const BookingResultMark(
+            asset: 'assets/figma/booking_declined.png',
+            declined: true,
           ),
           const Text(
             'Booking Declined',

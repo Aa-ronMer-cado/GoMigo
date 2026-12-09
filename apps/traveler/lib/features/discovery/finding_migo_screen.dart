@@ -234,31 +234,98 @@ class _FindingMigoScreenState extends State<FindingMigoScreen>
         ? 'No reviews yet'
         : '${(rating.fold<int>(0, (sum, review) => sum + (review['rating'] as int)) / rating.length).toStringAsFixed(1)} (${rating.length})';
     final saved = _favorites.contains(id);
+    final interests = (amigo['interests'] as List? ?? []).join(' • ');
+    final languages = (amigo['languages'] as List? ?? []).join(', ');
+    final rate = pesos(
+      amigo['rate_centavos'],
+    ).replaceFirst(RegExp(r'\.00$'), '');
+    const metadata = TextStyle(color: travelerInk, fontSize: 11, height: 1.25);
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),
       child: TravelerCard(
+        padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 12),
+        color: const Color(0xFFFDF6EF),
+        radius: 25,
         child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
+          spacing: 12,
           children: [
-            AmigoPhoto(amigo, width: 104, height: 118),
-            const SizedBox(width: 12),
+            Flexible(
+              flex: 3,
+              child: AmigoPhoto(amigo, width: 122, height: 117),
+            ),
             Expanded(
+              flex: 5,
               child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Expanded(
-                        child: Text(
-                          amigo['display_name'] as String,
-                          style: const TextStyle(
-                            color: travelerInk,
-                            fontSize: 18,
-                            fontWeight: FontWeight.w800,
-                          ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          spacing: 3,
+                          children: [
+                            Text(
+                              amigo['display_name'] as String,
+                              style: const TextStyle(
+                                color: travelerInk,
+                                fontSize: 18,
+                                height: 1.2,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                            Row(
+                              spacing: 4,
+                              children: [
+                                const TravelerAsset(
+                                  'finding_star_filled',
+                                  size: 16,
+                                ),
+                                Expanded(
+                                  child: Text(
+                                    stars,
+                                    style: metadata.copyWith(
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            if (interests.isNotEmpty)
+                              Text(
+                                interests,
+                                style: metadata,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            if (languages.isNotEmpty)
+                              Row(
+                                spacing: 4,
+                                children: [
+                                  const TravelerAsset(
+                                    'finding_language',
+                                    size: 13,
+                                  ),
+                                  Expanded(
+                                    child: Text(
+                                      languages,
+                                      style: metadata,
+                                      maxLines: 2,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                          ],
                         ),
                       ),
                       IconButton(
+                        padding: EdgeInsets.zero,
+                        constraints: const BoxConstraints.tightFor(
+                          width: 44,
+                          height: 44,
+                        ),
                         tooltip: saved
                             ? 'Remove from favorites'
                             : 'Save to favorites',
@@ -276,47 +343,63 @@ class _FindingMigoScreenState extends State<FindingMigoScreen>
                                 }
                               },
                         icon: saved
-                            ? const Icon(Icons.favorite, color: travelerRust)
-                            : const TravelerAsset('finding_heart'),
+                            ? const Icon(
+                                Icons.favorite,
+                                color: travelerRust,
+                                size: 22,
+                              )
+                            : const TravelerAsset('finding_heart', size: 22),
                       ),
                     ],
                   ),
-                  Row(
+                  Wrap(
+                    alignment: WrapAlignment.spaceBetween,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    spacing: 8,
                     children: [
-                      const TravelerAsset('finding_star_filled', size: 14),
-                      const SizedBox(width: 6),
-                      Expanded(child: Text(stars)),
-                    ],
-                  ),
-                  Text(amigo['area'] as String),
-                  Text('About ${(meters / 1000).toStringAsFixed(1)} km away'),
-                  Text((amigo['languages'] as List).join(', ')),
-                  Text(
-                    '${pesos(amigo['rate_centavos'])}/hr${amigo['is_test'] == true ? ' · Demo' : ''}',
-                  ),
-                  FilledButton(
-                    style: FilledButton.styleFrom(
-                      backgroundColor: travelerRust,
-                      foregroundColor: Colors.white,
-                      minimumSize: const Size(0, 44),
-                      padding: const EdgeInsets.symmetric(horizontal: 12),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                    ),
-                    onPressed: () => Navigator.of(context).push(
-                      MaterialPageRoute<void>(
-                        builder: (profileContext) => AmigoProfileScreen(
-                          amigo: amigo,
-                          repository: _repository,
-                          favorite: saved,
-                          onFavorite: (value) => _favorite(id, value),
-                          onRequest: () =>
-                              widget.request(profileContext, amigo),
+                      Text(
+                        '$rate/hr${amigo['is_test'] == true ? ' · Demo' : ''}',
+                        style: const TextStyle(
+                          color: travelerInk,
+                          fontSize: 15.5,
+                          fontWeight: FontWeight.w800,
                         ),
                       ),
-                    ),
-                    child: const Text('View Profile'),
+                      FilledButton(
+                        style: FilledButton.styleFrom(
+                          backgroundColor: const Color(0xFFA84B32),
+                          foregroundColor: Colors.white,
+                          minimumSize: const Size(74, 30),
+                          padding: const EdgeInsets.symmetric(horizontal: 7),
+                          tapTargetSize: MaterialTapTargetSize.padded,
+                          textStyle: const TextStyle(
+                            fontFamily: 'Nunito Sans',
+                            fontSize: 11,
+                            fontWeight: FontWeight.w800,
+                          ),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(6),
+                          ),
+                        ),
+                        onPressed: () => Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            builder: (profileContext) => AmigoProfileScreen(
+                              amigo: amigo,
+                              repository: _repository,
+                              favorite: saved,
+                              onFavorite: (value) => _favorite(id, value),
+                              onRequest: () =>
+                                  widget.request(profileContext, amigo),
+                            ),
+                          ),
+                        ),
+                        child: const Text('View Profile'),
+                      ),
+                    ],
+                  ),
+                  Text(
+                    'About ${(meters / 1000).toStringAsFixed(1)} km away',
+                    style: metadata,
                   ),
                 ],
               ),

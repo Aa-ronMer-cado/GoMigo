@@ -522,7 +522,9 @@ class _BookingMeetupScreenState extends State<BookingMeetupScreen>
           : widget.navigation,
       backgroundColor: _cream,
       body: SafeArea(
-        child: !_available || meeting == null
+        child: _booking['status'] == 'cancelled'
+            ? const Center(child: Text('Booking cancelled.'))
+            : !_available || meeting == null
             ? const _MeetupError('This meetup is not available.')
             : LayoutBuilder(
                 builder: (context, constraints) => ListView(

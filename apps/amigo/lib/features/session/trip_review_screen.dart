@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:gomigo_shared_widgets/booking_result_mark.dart';
 
 import '../../navigation/amigo_ui.dart';
 import 'session_repository.dart';
@@ -66,14 +67,8 @@ class _AmigoTripReviewScreenState extends State<AmigoTripReviewScreen> {
         child: ListView(
           padding: const EdgeInsets.fromLTRB(18, 14, 18, 16),
           children: [
-            Center(
-              child: Image.asset(
-                'assets/figma/amigo_trip_complete.png',
-                width: 190.703,
-                height: 182.437,
-                fit: BoxFit.contain,
-                excludeFromSemantics: true,
-              ),
+            const BookingResultMark(
+              asset: 'assets/figma/amigo_trip_complete.png',
             ),
             const Text(
               'You made it!',

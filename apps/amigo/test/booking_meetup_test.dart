@@ -14,103 +14,191 @@ import 'package:http/testing.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 void main() {
-  testWidgets('publishes automatically after acceptance and clears on pause', (
-    tester,
-  ) async {
-    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
-    final previousPlatform = GeolocatorPlatform.instance;
-    final location = _Location();
-    GeolocatorPlatform.instance = location;
-    addTearDown(() async {
-      GeolocatorPlatform.instance = previousPlatform;
-      await location.fixes.close();
-    });
-    final now = DateTime.now().toUtc();
-    final booking = {
-      'id': 'meetup',
-      'status': 'pending',
-      'starts_at': now.toIso8601String(),
-      'ends_at': now.add(const Duration(hours: 1)).toIso8601String(),
-    };
-    final writes = <Map<String, dynamic>>[];
-    final client = (await tester.runAsync(
-      () async => SupabaseClient(
-        'https://gomigo.example',
-        'test-key',
-        authOptions: const AuthClientOptions(autoRefreshToken: false),
-        httpClient: MockClient((request) async {
-          switch (request.url.pathSegments.last) {
-            case 'bookings':
-              expect(request.url.queryParameters['status'], 'eq.accepted');
-              expect(request.url.queryParameters['traveler_id'], 'eq.traveler');
-              return http.Response(
-                jsonEncode(booking['status'] == 'accepted' ? [booking] : []),
-                200,
-                request: request,
-                headers: {'content-type': 'application/json'},
-              );
-            case 'set_booking_location':
-              writes.add(jsonDecode(request.body) as Map<String, dynamic>);
-              return http.Response('', 204, request: request);
-            default:
-              throw StateError('Unexpected request: ${request.url.path}');
-          }
-        }),
-      ),
-    ))!;
-    final payload = base64Url.encode(
-      utf8.encode(
-        jsonEncode({
-          'sub': 'traveler',
-          'exp': now.millisecondsSinceEpoch ~/ 1000 + 3600,
-        }),
-      ),
-    );
-    await client.auth.recoverSession(
-      jsonEncode({
-        'access_token': 'eyJhbGciOiJub25lIn0.$payload.test',
-        'refresh_token': 'test-refresh',
-        'token_type': 'bearer',
-        'user': {'id': 'traveler'},
-      }),
-    );
-    await tester.pumpWidget(
-      MaterialApp(
-        builder: (_, child) =>
-            BookingLocationScope(client: client, child: child!),
-        home: const Scaffold(),
-      ),
-    );
-    await tester.pump();
-    expect(location.fixes.hasListener, isFalse);
-    expect(writes, isEmpty);
+  testWidgets(
+    'tracker estimates from the companion position and opens the map',
+    (tester) async {
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      final now = DateTime.now().toUtc();
+      final booking = {
+        'id': 'booking',
+        'status': 'accepted',
+        'session_started_at': now.toIso8601String(),
+        'amigo_id': 'amigo',
+        'traveler_id': 'traveler',
+        'starts_at': now.toIso8601String(),
+        'ends_at': now.add(const Duration(hours: 1)).toIso8601String(),
+        'meeting_lat': 0,
+        'meeting_lng': 0,
+        'meeting_label': 'Town plaza',
+      };
+      Map<String, dynamic> fix(String participant, double lat) => {
+        'participant_id': participant,
+        'latitude': lat,
+        'longitude': 0,
+        'updated_at': now.toIso8601String(),
+      };
+      final client = (await tester.runAsync(
+        () async => _MapClient(
+          MockClient((request) async {
+            expect(request.url.pathSegments.last, 'booking_locations');
+            expect(request.url.queryParameters['booking_id'], 'eq.booking');
+            return http.Response(
+              jsonEncode([fix('amigo', 0), fix('traveler', .0033)]),
+              200,
+              request: request,
+              headers: {'content-type': 'application/json'},
+            );
+          }),
+        ),
+      ))!;
+      expect(
+        meetupArrivalLabel(booking, fix('traveler', .0033), now),
+        'About 5 min away on foot',
+      );
+      addTearDown(client.dispose);
+      var opened = false;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            bottomNavigationBar: OngoingBookingTracker(
+              client: client,
+              booking: booking,
+              amigoView: true,
+              onOpenMap: () => opened = true,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Town plaza'), findsOneWidget);
+      expect(find.text('Session active'), findsOneWidget);
+      expect(find.text('About 5 min away on foot'), findsOneWidget);
+      expect(
+        meetupArrivalLabel(
+          booking,
+          fix('traveler', .0033),
+          now.add(livePositionLifetime),
+        ),
+        'Waiting for live location',
+      );
+      await tester.tap(find.byTooltip('Open live meetup map'));
+      expect(opened, isTrue);
+    },
+  );
 
-    booking['status'] = 'accepted';
-    await tester.pump(const Duration(seconds: 12));
-    expect(location.fixes.hasListener, isTrue);
-    location.fixes.add(_fix());
-    await tester.pump();
-    expect(writes, [
-      {'p_booking_id': 'meetup', 'p_latitude': 10.3, 'p_longitude': 123.9},
-    ]);
+  for (final role in ['traveler', 'amigo']) {
+    final amigoView = role == 'amigo';
+    testWidgets(
+      '$role publishes automatically after acceptance and clears on pause',
+      (tester) async {
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.resumed,
+        );
+        final previousPlatform = GeolocatorPlatform.instance;
+        final location = _Location();
+        GeolocatorPlatform.instance = location;
+        addTearDown(() async {
+          GeolocatorPlatform.instance = previousPlatform;
+          await location.fixes.close();
+        });
+        final now = DateTime.now().toUtc();
+        final booking = {
+          'id': 'meetup',
+          'status': 'pending',
+          'starts_at': now.toIso8601String(),
+          'ends_at': now.add(const Duration(hours: 1)).toIso8601String(),
+        };
+        final writes = <Map<String, dynamic>>[];
+        final client = (await tester.runAsync(
+          () async => SupabaseClient(
+            'https://gomigo.example',
+            'test-key',
+            authOptions: const AuthClientOptions(autoRefreshToken: false),
+            httpClient: MockClient((request) async {
+              switch (request.url.pathSegments.last) {
+                case 'bookings':
+                  expect(request.url.queryParameters['status'], 'eq.accepted');
+                  expect(
+                    request.url.queryParameters['traveler_id'],
+                    amigoView ? 'neq.amigo' : 'eq.traveler',
+                  );
+                  return http.Response(
+                    jsonEncode(
+                      booking['status'] == 'accepted' ? [booking] : [],
+                    ),
+                    200,
+                    request: request,
+                    headers: {'content-type': 'application/json'},
+                  );
+                case 'set_booking_location':
+                  writes.add(jsonDecode(request.body) as Map<String, dynamic>);
+                  return http.Response('', 204, request: request);
+                default:
+                  throw StateError('Unexpected request: ${request.url.path}');
+              }
+            }),
+          ),
+        ))!;
+        final payload = base64Url.encode(
+          utf8.encode(
+            jsonEncode({
+              'sub': role,
+              'exp': now.millisecondsSinceEpoch ~/ 1000 + 3600,
+            }),
+          ),
+        );
+        await client.auth.recoverSession(
+          jsonEncode({
+            'access_token': 'eyJhbGciOiJub25lIn0.$payload.test',
+            'refresh_token': 'test-refresh',
+            'token_type': 'bearer',
+            'user': {'id': role},
+          }),
+        );
+        await tester.pumpWidget(
+          MaterialApp(
+            builder: (_, child) => BookingLocationScope(
+              client: client,
+              amigoView: amigoView,
+              child: child!,
+            ),
+            home: const Scaffold(),
+          ),
+        );
+        await tester.pump();
+        expect(location.fixes.hasListener, isFalse);
+        expect(writes, isEmpty);
 
-    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
-    await tester.pump();
-    expect(location.fixes.hasListener, isFalse);
-    expect(writes.last, {
-      'p_booking_id': 'meetup',
-      'p_latitude': null,
-      'p_longitude': null,
-    });
+        booking['status'] = 'accepted';
+        await tester.pump(const Duration(seconds: 12));
+        expect(location.fixes.hasListener, isTrue);
+        location.fixes.add(_fix());
+        await tester.pump();
+        expect(writes, [
+          {'p_booking_id': 'meetup', 'p_latitude': 10.3, 'p_longitude': 123.9},
+        ]);
 
-    booking['status'] = 'completed';
-    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
-    await tester.pump();
-    expect(location.fixes.hasListener, isFalse);
-    expect(writes, hasLength(2));
-    await tester.pumpWidget(const SizedBox.shrink());
-    await tester.runAsync(client.dispose);
-  });
+        tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+        await tester.pump();
+        expect(location.fixes.hasListener, isFalse);
+        expect(writes.last, {
+          'p_booking_id': 'meetup',
+          'p_latitude': null,
+          'p_longitude': null,
+        });
+
+        booking['status'] = 'completed';
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.resumed,
+        );
+        await tester.pump();
+        expect(location.fixes.hasListener, isFalse);
+        expect(writes, hasLength(2));
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.runAsync(client.dispose);
+      },
+    );
+  }
 
   for (final (size, scale) in [
     (const Size(402, 874), 1.0),
@@ -137,7 +225,11 @@ void main() {
       tester.platformDispatcher.textScaleFactorTestValue = scale;
       addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
       final previousPlatform = GeolocatorPlatform.instance;
-      final location = _Location();
+      final location = _Location(
+        permission: scale == 1.0
+            ? LocationPermission.whileInUse
+            : LocationPermission.denied,
+      );
       GeolocatorPlatform.instance = location;
       addTearDown(() async {
         GeolocatorPlatform.instance = previousPlatform;
@@ -232,11 +324,13 @@ void main() {
 }
 
 class _Location extends GeolocatorPlatform {
+  _Location({this.permission = LocationPermission.whileInUse});
+
   final fixes = StreamController<Position>.broadcast();
+  final LocationPermission permission;
 
   @override
-  Future<LocationPermission> checkPermission() async =>
-      LocationPermission.whileInUse;
+  Future<LocationPermission> checkPermission() async => permission;
 
   @override
   Future<bool> isLocationServiceEnabled() async => true;

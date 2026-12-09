@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:gomigo_shared_widgets/booking_chat_presence.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:uuid/uuid.dart';
 
@@ -60,82 +61,72 @@ class _AmigoChatScreenState extends State<AmigoChatScreen> {
   @override
   Widget build(BuildContext context) => Scaffold(
     backgroundColor: const Color(0xFFFAF6F1),
-    appBar: AppBar(
-      leading: const AmigoBackButton(chat: true),
-      toolbarHeight: 80,
-      titleSpacing: 7,
-      elevation: 0,
-      foregroundColor: amigoInk,
-      backgroundColor: const Color(0xFFEBDED3),
-      title: Row(
-        children: [
-          const TravelerAvatar(radius: 29),
-          const SizedBox(width: 18),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  widget.travelerName,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontSize: 18,
-                    fontWeight: FontWeight.w900,
-                  ),
-                ),
-                const Text('Booking chat', style: TextStyle(fontSize: 12)),
-              ],
+    bottomNavigationBar: MediaQuery.viewInsetsOf(context).bottom == 0
+        ? widget.navigation
+        : null,
+    body: Column(
+      children: [
+        BookingChatHeader(
+          client: widget.repository.client,
+          bookingId: widget.repository.bookingId,
+          name: widget.travelerName,
+          avatar: const TravelerAvatar(radius: 29),
+          backButton: const AmigoBackButton(chat: true),
+          background: const Color(0xFFEBDED3),
+          foreground: amigoInk,
+        ),
+        Expanded(
+          child: SafeArea(
+            top: false,
+            child: StreamBuilder(
+              stream: _booking,
+              builder: (context, state) {
+                if (state.hasError) {
+                  return _error(
+                    'Could not load the booking.',
+                    () =>
+                        setState(() => _booking = widget.repository.booking()),
+                  );
+                }
+                final rows = state.data;
+                if (rows == null) {
+                  return const Center(child: CircularProgressIndicator());
+                }
+                final status = rows.firstOrNull?['status'];
+                if (status != 'accepted' && status != 'completed') {
+                  return const Center(
+                    child: Text('Chat is available after acceptance.'),
+                  );
+                }
+                return Column(
+                  children: [
+                    Expanded(child: _conversation()),
+                    if (status == 'accepted' && _sendFailed)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 24),
+                        child: Semantics(
+                          liveRegion: true,
+                          child: const Text(
+                            'Could not send the message. Try again.',
+                          ),
+                        ),
+                      ),
+                    if (status == 'accepted')
+                      _composer()
+                    else
+                      const Padding(
+                        padding: EdgeInsets.all(20),
+                        child: Text(
+                          'Trip completed. Your messages are available to read.',
+                        ),
+                      ),
+                  ],
+                );
+              },
             ),
           ),
-        ],
-      ),
-    ),
-    bottomNavigationBar: widget.navigation,
-    body: SafeArea(
-      child: StreamBuilder(
-        stream: _booking,
-        builder: (context, state) {
-          if (state.hasError) {
-            return _error(
-              'Could not load the booking.',
-              () => setState(() => _booking = widget.repository.booking()),
-            );
-          }
-          final rows = state.data;
-          if (rows == null) {
-            return const Center(child: CircularProgressIndicator());
-          }
-          final status = rows.firstOrNull?['status'];
-          if (status != 'accepted' && status != 'completed') {
-            return const Center(
-              child: Text('Chat is available after acceptance.'),
-            );
-          }
-          return Column(
-            children: [
-              Expanded(child: _conversation()),
-              if (status == 'accepted' && _sendFailed)
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 24),
-                  child: Semantics(
-                    liveRegion: true,
-                    child: const Text('Could not send the message. Try again.'),
-                  ),
-                ),
-              if (status == 'accepted')
-                _composer()
-              else
-                const Padding(
-                  padding: EdgeInsets.all(20),
-                  child: Text(
-                    'Trip completed. Your messages are available to read.',
-                  ),
-                ),
-            ],
-          );
-        },
-      ),
+        ),
+      ],
     ),
   );
 

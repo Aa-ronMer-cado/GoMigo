@@ -4,8 +4,11 @@ import 'package:amigo/features/chat/chat_repository.dart';
 import 'package:amigo/features/chat/chat_screen.dart';
 import 'package:amigo/features/session/session_controls.dart';
 import 'package:amigo/features/session/session_repository.dart';
+import 'package:amigo/features/session/trip_review_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:gomigo_shared_widgets/booking_chat_presence.dart';
+import 'package:gomigo_shared_widgets/booking_result_mark.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 class _UnusedClient extends Fake implements SupabaseClient {}
@@ -41,6 +44,9 @@ class _Session extends AmigoSessionRepository {
   var status = 'accepted';
 
   @override
+  Future<Map<String, dynamic>?> review() async => null;
+
+  @override
   Future<void> start() async {
     trip = {'started_at': DateTime.now().toUtc().toIso8601String()};
   }
@@ -69,7 +75,7 @@ void main() {
         MaterialApp(
           home: AmigoChatScreen(
             repository: chat,
-            travelerName: 'Test Traveler',
+            travelerName: 'Test Traveler With A Long Full Name',
           ),
         ),
       );
@@ -82,6 +88,14 @@ void main() {
       ]);
       await tester.pumpAndSettle();
       expect(find.text('I’m at the meeting point'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byType(BookingChatHeader),
+          matching: find.text('Test Traveler With A Long Full Name'),
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('Offline'), findsOneWidget);
       await tester.enterText(find.byType(TextField), 'See you there');
       await tester.pump();
       await tester.tap(find.byTooltip('Send message'));
@@ -110,7 +124,6 @@ void main() {
     _phone(tester);
     final session = _Session(_UnusedClient());
     final now = DateTime.now().toUtc();
-    var reviewing = false;
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
@@ -129,7 +142,16 @@ void main() {
                   'payment_status': 'paid',
                 },
                 session: session.trip,
-                onReview: () => reviewing = true,
+                onReview: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => AmigoTripReviewScreen(
+                      repository: session,
+                      travelerName: 'Test Traveler',
+                      startsAt: now,
+                      endsAt: now.add(const Duration(hours: 1)),
+                    ),
+                  ),
+                ),
                 onChanged: () => setState(() {}),
               );
             },
@@ -139,7 +161,7 @@ void main() {
     );
     await tester.tap(find.text('Start session'));
     await tester.pumpAndSettle();
-    expect(find.text('Together now'), findsOneWidget);
+    expect(find.text('Active'), findsOneWidget);
     expect(find.textContaining('until goodbye'), findsOneWidget);
     await tester.tap(find.text('Complete trip'));
     await tester.pumpAndSettle();
@@ -149,9 +171,17 @@ void main() {
         matching: find.text('Complete trip'),
       ),
     );
+    for (var i = 0; i < 5; i++) {
+      await tester.pump();
+    }
+    final mark = find.byType(BookingResultMark);
+    expect(mark, findsOneWidget);
+    final fade = find.descendant(of: mark, matching: find.byType(Opacity));
+    expect(tester.widget<Opacity>(fade).opacity, lessThan(1));
     await tester.pumpAndSettle();
-    expect(find.text('Trip complete'), findsOneWidget);
-    expect(reviewing, isTrue);
+    expect(tester.widget<Opacity>(fade).opacity, 1);
+    expect(find.text('Trip Complete'), findsOneWidget);
+    expect(find.text('You made it!'), findsOneWidget);
     await tester.pumpWidget(const SizedBox.shrink());
   });
 }

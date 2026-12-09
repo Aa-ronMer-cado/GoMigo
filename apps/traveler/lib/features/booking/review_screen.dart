@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:gomigo_shared_widgets/booking_result_mark.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../navigation/traveler_ui.dart';
@@ -82,15 +83,7 @@ class _ReviewScreenState extends State<ReviewScreen> {
       child: ListView(
         padding: const EdgeInsets.fromLTRB(18, 6, 18, 16),
         children: [
-          Center(
-            child: Image.asset(
-              'assets/figma/review_complete.png',
-              width: 191,
-              height: 182,
-              fit: BoxFit.contain,
-              excludeFromSemantics: true,
-            ),
-          ),
+          const BookingResultMark(asset: 'assets/figma/review_complete.png'),
           const Text(
             'You made it!',
             textAlign: TextAlign.center,

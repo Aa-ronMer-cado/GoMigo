@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:gomigo_shared_widgets/booking_lifecycle.dart';
 import 'package:gomigo_shared_widgets/meetup.dart';
 
 import 'amigo_booking_repository.dart';
@@ -50,25 +51,35 @@ class _AmigoBookingDetailScreenState extends State<AmigoBookingDetailScreen> {
     AmigoBooking booking, {
     required bool accept,
     String? reason,
-  }) async {
+  }) => _update(
+    () => widget.repository.respond(booking, accept: accept, reason: reason),
+    accept ? 'Booking accepted.' : 'Booking declined.',
+  );
+
+  Future<void> _cancel(AmigoBooking booking) async {
+    if (await confirmBookingCancellation(context) != true || !mounted) return;
+    await _update(
+      () => widget.repository.cancel(booking),
+      'Booking cancelled.',
+    );
+  }
+
+  Future<void> _update(
+    Future<AmigoBooking> Function() action,
+    String message,
+  ) async {
     if (_saving) return;
     setState(() => _saving = true);
     try {
-      final updated = await widget.repository.respond(
-        booking,
-        accept: accept,
-        reason: reason,
-      );
+      final updated = await action();
       if (!mounted) return;
       setState(() {
         _booking = updated;
         _updates = widget.repository.watch(updated);
       });
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(accept ? 'Booking accepted.' : 'Booking declined.'),
-        ),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(message)));
     } catch (error) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -109,6 +120,8 @@ class _AmigoBookingDetailScreenState extends State<AmigoBookingDetailScreen> {
         );
       }
       final pending = booking.status == 'pending';
+      final openSession = isOpenBookingSession(booking.status);
+      final cancellationBlock = bookingCancellationBlock(booking.paymentStatus);
       return Scaffold(
         appBar: bookingHeader(
           context,
@@ -129,18 +142,21 @@ class _AmigoBookingDetailScreenState extends State<AmigoBookingDetailScreen> {
               ),
             ),
             const SizedBox(height: 4),
-            Text(
-              [
-                if (booking.travelerVerified)
-                  'Verified Traveler'
-                else
-                  'Traveler',
-                if (!pending) bookingStatus(booking.status),
-              ].join('  •  '),
-              textAlign: TextAlign.center,
-              style: const TextStyle(
-                color: bookingGreen,
-                fontWeight: FontWeight.w700,
+            Semantics(
+              liveRegion: true,
+              child: Text(
+                [
+                  if (booking.travelerVerified)
+                    'Verified Traveler'
+                  else
+                    'Traveler',
+                  bookingStatus(booking.status),
+                ].join('  •  '),
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  color: bookingGreen,
+                  fontWeight: FontWeight.w700,
+                ),
               ),
             ),
             const SizedBox(height: 20),
@@ -228,7 +244,7 @@ class _AmigoBookingDetailScreenState extends State<AmigoBookingDetailScreen> {
             const SizedBox(height: 20),
             _PriceBreakdown(booking: booking),
             const SizedBox(height: 16),
-            if (pending || booking.status == 'accepted') ...[
+            if (pending || openSession) ...[
               BookingLocationStatus(booking: booking.row, amigoView: true),
               const SizedBox(height: 16),
             ],
@@ -272,7 +288,7 @@ class _AmigoBookingDetailScreenState extends State<AmigoBookingDetailScreen> {
                 ),
               ),
               const SizedBox(height: 8),
-              if (booking.status == 'accepted')
+              if (openSession)
                 FilledButton(
                   onPressed: booking.paymentStatus == 'paid'
                       ? () => widget.onOpenSession(booking)
@@ -280,8 +296,7 @@ class _AmigoBookingDetailScreenState extends State<AmigoBookingDetailScreen> {
                   style: bookingPrimaryStyle(),
                   child: const Text('Trip session'),
                 ),
-              if (booking.status == 'accepted' &&
-                  booking.paymentStatus != 'paid')
+              if (openSession && booking.paymentStatus != 'paid')
                 const Text(
                   'The trip session opens after the Traveler’s test payment is confirmed.',
                   style: TextStyle(color: bookingMuted),
@@ -308,6 +323,21 @@ class _AmigoBookingDetailScreenState extends State<AmigoBookingDetailScreen> {
                       : 'Meetup map',
                 ),
               ),
+            ],
+            if (canRequestBookingCancellation(booking.status)) ...[
+              const SizedBox(height: 8),
+              OutlinedButton(
+                onPressed: _saving || cancellationBlock != null
+                    ? null
+                    : () => _cancel(booking),
+                style: bookingOutlineStyle(),
+                child: const Text('Cancel Booking'),
+              ),
+              if (cancellationBlock != null)
+                Text(
+                  cancellationBlock,
+                  style: const TextStyle(color: bookingMuted),
+                ),
             ],
           ],
         ),

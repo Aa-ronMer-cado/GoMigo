@@ -114,12 +114,32 @@ begin
     'fd650000-2b7a-43f1-8cde-c0061da0a001', now() + interval '5 minutes', now() + interval '65 minutes',
     'Meeting point', 10.3, 123.9, '', 'fd650000-2b7a-43f1-8cde-c0061da0b001'
   ) ->> 'id', true);
-  perform set_config('gomigo_test.overlap_id', public.create_booking(
-    'fd650000-2b7a-43f1-8cde-c0061da0a002', now() + interval '6 minutes', now() + interval '66 minutes',
-    'Meeting point', 10.3, 123.9, '', 'fd650000-2b7a-43f1-8cde-c0061da0b002'
-  ) ->> 'id', true);
 end;
 $$;
+select throws_ok(
+  $$select public.create_booking(
+    'fd650000-2b7a-43f1-8cde-c0061da0a002', now() + interval '2 days', now() + interval '2 days 1 hour',
+    'Another meetup', 10.3, 123.9, '', gen_random_uuid()
+  )$$,
+  'P0001', 'Finish or cancel your ongoing booking before requesting another.',
+  'A pending request blocks a new booking even on another day with another Amigo'
+);
+
+-- Existing clients could create overlapping pending requests before this restriction.
+reset role;
+with legacy_booking as (
+  insert into public.bookings (
+    request_id, traveler_id, amigo_id, starts_at, ends_at,
+    meeting_label, meeting_lat, meeting_lng, subtotal_centavos, fee_centavos, total_centavos
+  ) select
+    'fd650000-2b7a-43f1-8cde-c0061da0b002', traveler_id,
+    'fd650000-2b7a-43f1-8cde-c0061da0a002', now() + interval '6 minutes', now() + interval '66 minutes',
+    meeting_label, meeting_lat, meeting_lng, subtotal_centavos, fee_centavos, total_centavos
+  from public.bookings where id = current_setting('gomigo_test.booking_id')::uuid
+  returning id
+)
+select set_config('gomigo_test.overlap_id', id::text, true) from legacy_booking;
+set local role authenticated;
 
 select is(
   public.create_booking(
@@ -144,6 +164,14 @@ select throws_ok(
 select is(
   public.simulate_amigo_response(current_setting('gomigo_test.booking_id')::uuid, 'accepted') ->> 'status',
   'accepted', 'Allowlisted traveler can simulate acceptance on a fictional Amigo'
+);
+select throws_ok(
+  $$select public.create_booking(
+    'fd650000-2b7a-43f1-8cde-c0061da0a001', now() + interval '1 day', now() + interval '1 day 1 hour',
+    'Later meetup', 10.3, 123.9, '', gen_random_uuid()
+  )$$,
+  'P0001', 'Finish or cancel your ongoing booking before requesting another.',
+  'An accepted booking blocks a new request'
 );
 select throws_ok(
   $$select public.simulate_amigo_response(current_setting('gomigo_test.overlap_id')::uuid,'accepted')$$,
@@ -211,6 +239,14 @@ select lives_ok(
   $$select public.start_booking_session(current_setting('gomigo_test.booking_id')::uuid)$$,
   'Paid accepted booking can start in the test window'
 );
+select throws_ok(
+  $$select public.create_booking(
+    'fd650000-2b7a-43f1-8cde-c0061da0a001', now() + interval '1 day', now() + interval '1 day 1 hour',
+    'Later meetup', 10.3, 123.9, '', gen_random_uuid()
+  )$$,
+  'P0001', 'Finish or cancel your ongoing booking before requesting another.',
+  'A running session blocks a new request'
+);
 select lives_ok(
   $$select public.set_route_recording(current_setting('gomigo_test.booking_id')::uuid,true)$$,
   'Participant can enable recording during an active session'
@@ -245,6 +281,10 @@ select throws_ok(
     values (current_setting('gomigo_test.booking_id')::uuid, 'fd650000-2b7a-43f1-8cde-c0061da0a001', 4)$$,
   '23505', null, 'Only one review can be created for a completed booking'
 );
+select is(public.create_booking(
+  'fd650000-2b7a-43f1-8cde-c0061da0a001', now() + interval '1 day', now() + interval '1 day 1 hour',
+  'Later meetup', 10.3, 123.9, '', gen_random_uuid()
+) ->> 'status', 'pending', 'Completing the trip allows a new request');
 
 reset role;
 select * from finish();

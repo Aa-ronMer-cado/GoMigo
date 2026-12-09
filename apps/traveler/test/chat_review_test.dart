@@ -6,7 +6,10 @@ import 'package:traveler/features/booking/booking_repository.dart';
 import 'package:traveler/features/booking/review_screen.dart';
 import 'package:traveler/features/chat/chat_screen.dart';
 
-const _amigo = {'id': 'test-amigo', 'display_name': 'Test Amigo'};
+const _amigo = {
+  'id': 'test-amigo',
+  'display_name': 'Test Amigo With A Long Full Name',
+};
 const _booking = {
   'id': 'test-booking',
   'amigo_id': 'test-amigo',
@@ -107,7 +110,9 @@ void main() {
     await tester.pump();
     expect(find.text('See you at Town plaza'), findsOneWidget);
     expect(tester.widget<IconButton>(sendButton).onPressed, isNotNull);
-    expect(find.text('Available'), findsOneWidget);
+    expect(find.text('Test Amigo With A Long Full Name'), findsOneWidget);
+    expect(find.text('Offline'), findsOneWidget);
+    expect(find.text('Town plaza'), findsNothing);
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(minutes: 1));

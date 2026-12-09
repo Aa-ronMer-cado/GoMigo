@@ -1,3 +1,4 @@
+import 'package:gomigo_shared_widgets/booking_lifecycle.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 class AmigoBooking {
@@ -15,7 +16,7 @@ class AmigoBooking {
 
   String get id => row['id'] as String;
   String get travelerId => row['traveler_id'] as String;
-  String get status => row['status'] as String;
+  String get status => bookingLifecycleStatus(row);
   String get paymentStatus => row['payment_status'] as String;
   String get meetingPoint => row['meeting_label'] as String;
   String get notes => row['notes'] as String;
@@ -26,7 +27,8 @@ class AmigoBooking {
   int get feeCentavos => row['fee_centavos'] as int;
   int get totalCentavos => row['total_centavos'] as int;
 
-  bool get hasConversation => status == 'accepted' || status == 'completed';
+  bool get hasConversation =>
+      isOpenBookingSession(status) || status == 'completed';
 
   AmigoBooking withRow(Map<String, dynamic> updated) => AmigoBooking(
     updated,
@@ -125,6 +127,13 @@ class AmigoBookingRepository {
       .select('available,area')
       .eq('id', amigoId)
       .maybeSingle();
+
+  Future<AmigoBooking> cancel(AmigoBooking booking) async => booking.withRow(
+    await client.rpc<Map<String, dynamic>>(
+      'cancel_booking',
+      params: {'p_booking_id': booking.id},
+    ),
+  );
 
   Future<bool> setAvailable(bool available) => client.rpc<bool>(
     'set_amigo_availability',

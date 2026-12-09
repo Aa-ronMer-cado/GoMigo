@@ -211,91 +211,88 @@ class _BookingFormScreenState extends State<BookingFormScreen> {
     ),
   );
 
-  Widget _profile() => Padding(
-    padding: const EdgeInsets.only(left: 8, right: 20),
-    child: Material(
-      color: const Color(0xFFFAEFE5),
-      elevation: 3,
-      borderRadius: BorderRadius.circular(24),
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(27, 8, 14, 8),
-        child: Row(
-          children: [
-            AmigoPhoto(widget.amigo, width: 91, height: 91, radius: 46),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    widget.amigo['display_name'] as String,
-                    style: const TextStyle(
-                      color: travelerInk,
-                      fontSize: 21,
-                      fontWeight: FontWeight.w800,
-                    ),
+  Widget _profile() => Material(
+    color: const Color(0xFFFAEFE5),
+    elevation: 3,
+    borderRadius: BorderRadius.circular(24),
+    child: Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+      child: Row(
+        children: [
+          AmigoPhoto(widget.amigo, width: 91, height: 91, radius: 46),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  widget.amigo['display_name'] as String,
+                  style: const TextStyle(
+                    color: travelerInk,
+                    fontSize: 21,
+                    fontWeight: FontWeight.w800,
                   ),
-                  FutureBuilder(
-                    future: _reviews,
-                    builder: (context, snapshot) {
-                      final reviews = snapshot.data;
-                      if (reviews == null) {
-                        return Text(
-                          snapshot.hasError
-                              ? 'Ratings unavailable'
-                              : 'Loading ratings…',
-                          style: const TextStyle(fontSize: 11),
-                        );
-                      }
-                      if (reviews.isEmpty)
-                        return const Text(
-                          'No reviews yet',
-                          style: TextStyle(fontSize: 11),
-                        );
-                      final total = reviews.fold<int>(
-                        0,
-                        (sum, row) => sum + (row['rating'] as int),
+                ),
+                FutureBuilder(
+                  future: _reviews,
+                  builder: (context, snapshot) {
+                    final reviews = snapshot.data;
+                    if (reviews == null) {
+                      return Text(
+                        snapshot.hasError
+                            ? 'Ratings unavailable'
+                            : 'Loading ratings…',
+                        style: const TextStyle(fontSize: 11),
                       );
-                      return Wrap(
-                        spacing: 4,
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        children: [
-                          const TravelerAsset('finding_star_filled', size: 15),
-                          Text(
-                            (total / reviews.length).toStringAsFixed(1),
-                            style: const TextStyle(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w800,
-                            ),
-                          ),
-                          Text(
-                            '(${reviews.length} ${reviews.length == 1 ? 'review' : 'reviews'})',
-                            style: const TextStyle(fontSize: 10),
-                          ),
-                        ],
+                    }
+                    if (reviews.isEmpty)
+                      return const Text(
+                        'No reviews yet',
+                        style: TextStyle(fontSize: 11),
                       );
-                    },
-                  ),
-                  const SizedBox(height: 5),
-                  Text.rich(
-                    TextSpan(
+                    final total = reviews.fold<int>(
+                      0,
+                      (sum, row) => sum + (row['rating'] as int),
+                    );
+                    return Wrap(
+                      spacing: 4,
+                      crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
-                        TextSpan(
-                          text: pesos(widget.amigo['rate_centavos']),
-                          style: const TextStyle(fontWeight: FontWeight.w800),
+                        const TravelerAsset('finding_star_filled', size: 15),
+                        Text(
+                          (total / reviews.length).toStringAsFixed(1),
+                          style: const TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w800,
+                          ),
                         ),
-                        const TextSpan(text: ' / hr'),
+                        Text(
+                          '(${reviews.length} ${reviews.length == 1 ? 'review' : 'reviews'})',
+                          style: const TextStyle(fontSize: 10),
+                        ),
                       ],
-                    ),
-                    style: const TextStyle(fontSize: 15),
+                    );
+                  },
+                ),
+                const SizedBox(height: 5),
+                Text.rich(
+                  TextSpan(
+                    children: [
+                      TextSpan(
+                        text: pesos(widget.amigo['rate_centavos']),
+                        style: const TextStyle(fontWeight: FontWeight.w800),
+                      ),
+                      const TextSpan(text: ' / hr'),
+                    ],
                   ),
-                  if (widget.amigo['is_test'] == true)
-                    const Text('Demo profile', style: TextStyle(fontSize: 11)),
-                ],
-              ),
+                  style: const TextStyle(fontSize: 15),
+                ),
+                if (widget.amigo['is_test'] == true)
+                  const Text('Demo profile', style: TextStyle(fontSize: 11)),
+              ],
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     ),
   );
@@ -328,7 +325,9 @@ class _BookingFormScreenState extends State<BookingFormScreen> {
             ),
           ),
         ),
-        bottomNavigationBar: widget.bottomNavigationBar == null
+        bottomNavigationBar:
+            widget.bottomNavigationBar == null ||
+                MediaQuery.viewInsetsOf(context).bottom > 0
             ? null
             : ExcludeFocus(
                 excluding: _busy,
@@ -349,66 +348,62 @@ class _BookingFormScreenState extends State<BookingFormScreen> {
                 children: [
                   _profile(),
                   const SizedBox(height: 16),
-                  Padding(
-                    padding: const EdgeInsets.only(left: 20, right: 32),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        _choice(
-                          Icons.calendar_today_outlined,
-                          'Trip date · Philippine time',
-                          _date == null
-                              ? 'Choose date'
-                              : material.formatMediumDate(_date!),
-                          _datePicker,
-                        ),
-                        const SizedBox(height: 11),
-                        LayoutBuilder(
-                          builder: (context, constraints) {
-                            final start = _choice(
-                              Icons.schedule,
-                              'Start time',
-                              _start?.format(context) ?? 'Choose time',
-                              () => _timePicker(true),
-                              compact: true,
-                            );
-                            final end = _choice(
-                              Icons.schedule,
-                              'End time',
-                              _end?.format(context) ?? 'Choose time',
-                              () => _timePicker(false),
-                              compact: true,
-                            );
-                            if (constraints.maxWidth < 255 ||
-                                MediaQuery.textScalerOf(context).scale(12) >
-                                    18) {
-                              return Column(
-                                crossAxisAlignment: CrossAxisAlignment.stretch,
-                                children: [
-                                  start,
-                                  const SizedBox(height: 10),
-                                  end,
-                                ],
-                              );
-                            }
-                            return Row(
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      _choice(
+                        Icons.calendar_today_outlined,
+                        'Trip date · Philippine time',
+                        _date == null
+                            ? 'Choose date'
+                            : material.formatMediumDate(_date!),
+                        _datePicker,
+                      ),
+                      const SizedBox(height: 11),
+                      LayoutBuilder(
+                        builder: (context, constraints) {
+                          final start = _choice(
+                            Icons.schedule,
+                            'Start time',
+                            _start?.format(context) ?? 'Choose time',
+                            () => _timePicker(true),
+                            compact: true,
+                          );
+                          final end = _choice(
+                            Icons.schedule,
+                            'End time',
+                            _end?.format(context) ?? 'Choose time',
+                            () => _timePicker(false),
+                            compact: true,
+                          );
+                          if (constraints.maxWidth < 255 ||
+                              MediaQuery.textScalerOf(context).scale(12) > 18) {
+                            return Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
                               children: [
-                                Expanded(child: start),
-                                const SizedBox(width: 14),
-                                Expanded(child: end),
+                                start,
+                                const SizedBox(height: 10),
+                                end,
                               ],
                             );
-                          },
-                        ),
-                        const SizedBox(height: 10),
-                        _choice(
-                          Icons.location_on_outlined,
-                          'Pin Location',
-                          _meeting?.label,
-                          _pickPin,
-                        ),
-                      ],
-                    ),
+                          }
+                          return Row(
+                            children: [
+                              Expanded(child: start),
+                              const SizedBox(width: 14),
+                              Expanded(child: end),
+                            ],
+                          );
+                        },
+                      ),
+                      const SizedBox(height: 10),
+                      _choice(
+                        Icons.location_on_outlined,
+                        'Pin Location',
+                        _meeting?.label,
+                        _pickPin,
+                      ),
+                    ],
                   ),
                   const SizedBox(height: 17),
                   const Text.rich(
@@ -481,7 +476,7 @@ class _BookingFormScreenState extends State<BookingFormScreen> {
                     ),
                   const SizedBox(height: 16),
                   Padding(
-                    padding: const EdgeInsets.only(left: 25, right: 38),
+                    padding: const EdgeInsets.symmetric(horizontal: 24),
                     child: FilledButton(
                       style: FilledButton.styleFrom(
                         backgroundColor: const Color(0xFFA84B32),

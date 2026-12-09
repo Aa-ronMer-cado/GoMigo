@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:gomigo_shared_widgets/booking_chat_presence.dart';
+import 'package:gomigo_shared_widgets/booking_lifecycle.dart';
 
 import 'amigo_booking_repository.dart';
 import 'booking_history_card.dart';
@@ -72,58 +74,17 @@ class _AmigoBookingHistoryScreenState extends State<AmigoBookingHistoryScreen> {
                     style: TextStyle(color: bookingMuted, fontSize: 15),
                   ),
                 ),
-                _historyTabs(),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  child: BookingHistoryFilters(
+                    selected: _filter,
+                    onSelected: (status) => setState(() => _filter = status),
+                  ),
+                ),
                 Expanded(child: _results()),
               ],
             )
           : _results(),
-    );
-  }
-
-  Widget _historyTabs() => Align(
-    child: Padding(
-      padding: const EdgeInsets.only(left: 16, right: 10),
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 324),
-        child: Row(
-          spacing: 6,
-          children: [
-            for (final (label, status) in const [
-              ('All', null),
-              ('Completed', 'completed'),
-              ('Cancelled', 'cancelled'),
-            ])
-              Expanded(child: _historyTab(label, status)),
-          ],
-        ),
-      ),
-    ),
-  );
-
-  Widget _historyTab(String label, String? status) {
-    final selected = _filter == status;
-    return Semantics(
-      selected: selected,
-      child: TextButton(
-        onPressed: () => setState(() => _filter = status),
-        style: TextButton.styleFrom(
-          foregroundColor: selected ? Colors.white : bookingMuted,
-          backgroundColor: selected ? bookingRust : Colors.white,
-          textStyle: TextStyle(
-            fontFamily: 'Nunito Sans',
-            fontSize: 14,
-            fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
-          ),
-          padding: const EdgeInsets.symmetric(horizontal: 4),
-          minimumSize: const Size(0, 34),
-          tapTargetSize: MaterialTapTargetSize.padded,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(11),
-          ),
-          side: BorderSide(color: selected ? bookingRust : bookingBorder),
-        ),
-        child: Text(label, textAlign: TextAlign.center),
-      ),
     );
   }
 
@@ -141,9 +102,9 @@ class _AmigoBookingHistoryScreenState extends State<AmigoBookingHistoryScreen> {
       final visible = snapshot.data!.where((booking) {
         if (widget.messagesOnly) return booking.hasConversation;
         if (widget.pendingOnly) return booking.status == 'pending';
-        return _filter == null || booking.status == _filter;
+        return matchesBookingHistory(booking.status, _filter);
       }).toList();
-      return RefreshIndicator(
+      Widget list(Set<String> online) => RefreshIndicator(
         onRefresh: () async => _retry(),
         child: ListView(
           key: _isHistory ? ValueKey(_filter) : null,
@@ -185,6 +146,9 @@ class _AmigoBookingHistoryScreenState extends State<AmigoBookingHistoryScreen> {
                       )
                     : _BookingListCard(
                         booking: booking,
+                        online: widget.messagesOnly
+                            ? online.contains(booking.id)
+                            : null,
                         action: widget.messagesOnly
                             ? 'Open chat'
                             : 'View details',
@@ -194,6 +158,12 @@ class _AmigoBookingHistoryScreenState extends State<AmigoBookingHistoryScreen> {
           ],
         ),
       );
+      if (!widget.messagesOnly) return list(const {});
+      return BookingChatPresence(
+        client: widget.repository.client,
+        bookingIds: {for (final booking in visible) booking.id},
+        builder: (_, online) => list(online),
+      );
     },
   );
 }
@@ -202,12 +172,14 @@ class _BookingListCard extends StatelessWidget {
   const _BookingListCard({
     required this.booking,
     required this.action,
+    required this.online,
 
     required this.onOpen,
   });
 
   final AmigoBooking booking;
   final String action;
+  final bool? online;
 
   final VoidCallback onOpen;
 
@@ -227,7 +199,13 @@ class _BookingListCard extends StatelessWidget {
             children: [
               Row(
                 children: [
-                  BookingAvatar(booking.travelerName),
+                  if (online case final active?)
+                    ChatPresenceAvatar(
+                      online: active,
+                      child: BookingAvatar(booking.travelerName),
+                    )
+                  else
+                    BookingAvatar(booking.travelerName),
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(

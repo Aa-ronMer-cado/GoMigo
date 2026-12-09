@@ -36,8 +36,11 @@ class _AmigoSessionControlsState extends State<AmigoSessionControls> {
       DateTime.parse(widget.booking['starts_at'] as String);
   DateTime get _scheduledEnd =>
       DateTime.parse(widget.booking['ends_at'] as String);
-  DateTime? get _started =>
-      DateTime.tryParse(widget.session?['started_at'] as String? ?? '');
+  DateTime? get _started => DateTime.tryParse(
+    widget.session?['started_at'] as String? ??
+        widget.booking['session_started_at'] as String? ??
+        '',
+  );
   DateTime? get _ended =>
       DateTime.tryParse(widget.session?['ended_at'] as String? ?? '');
 
@@ -152,13 +155,16 @@ class _AmigoSessionControlsState extends State<AmigoSessionControls> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             if (showSchedule) ...[
-              Text(
-                completed
-                    ? 'Trip complete'
-                    : started == null
-                    ? 'Session'
-                    : 'Together now',
-                style: Theme.of(context).textTheme.titleMedium,
+              Semantics(
+                liveRegion: true,
+                child: Text(
+                  completed
+                      ? 'Trip complete'
+                      : started == null
+                      ? 'Session'
+                      : 'Active',
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
               ),
               const SizedBox(height: 5),
               Text(

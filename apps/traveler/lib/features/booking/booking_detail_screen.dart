@@ -1,6 +1,8 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:gomigo_shared_widgets/booking_lifecycle.dart';
+import 'package:gomigo_shared_widgets/booking_result_mark.dart';
 import 'package:gomigo_shared_widgets/meetup.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -154,6 +156,21 @@ class _BookingDetailScreenState extends State<BookingDetailScreen>
       await _run(() => widget.repository.action(action, _id));
   }
 
+  Future<void> _cancel() async {
+    if (await confirmBookingCancellation(context) != true || !mounted) return;
+    await _run(() async {
+      final booking = await widget.repository.cancel(_id);
+      if (!mounted) return;
+      setState(() {
+        _booking = booking;
+        _checkout = null;
+        _checkoutLaunched = false;
+        _updates = widget.repository.watch(_id);
+      });
+      notifyTraveler(context, 'Booking cancelled.');
+    });
+  }
+
   void _open(Widget page) =>
       Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => page));
 
@@ -180,7 +197,9 @@ class _BookingDetailScreenState extends State<BookingDetailScreen>
     builder: (context, snapshot) {
       // Keep an existing authorized view on a transient error. An empty
       // successful result means the booking can no longer be read.
-      final rows = snapshot.data;
+      final rows = snapshot.connectionState == ConnectionState.waiting
+          ? null
+          : snapshot.data;
       if (rows != null && rows.isEmpty) {
         return Scaffold(
           appBar: travelerHeader('Booking'),
@@ -188,11 +207,22 @@ class _BookingDetailScreenState extends State<BookingDetailScreen>
         );
       }
       if (rows != null) _booking = rows.first;
-      final status = _booking['status'] as String;
+      final status = bookingLifecycleStatus(_booking);
       final payment = _booking['payment_status'] as String;
+      final openSession = isOpenBookingSession(status);
+      final cancellationBlock = bookingCancellationBlock(payment);
       final canOpenCheckout = payment == 'pending' && _checkout != null;
       final start = DateTime.parse(_booking['starts_at'] as String);
       final end = DateTime.parse(_booking['ends_at'] as String);
+      final cancelAction = Column(
+        children: [
+          TextButton(
+            onPressed: _busy || cancellationBlock != null ? null : _cancel,
+            child: const Text('Cancel Booking'),
+          ),
+          if (cancellationBlock != null) Text(cancellationBlock),
+        ],
+      );
       final details = <Widget>[
         if (status != 'declined')
           TravelerCard(
@@ -212,7 +242,10 @@ class _BookingDetailScreenState extends State<BookingDetailScreen>
                           color: travelerInk,
                         ),
                       ),
-                      Text(statusLabel(status)),
+                      Semantics(
+                        liveRegion: true,
+                        child: Text(statusLabel(status)),
+                      ),
                       if (widget.amigo['is_test'] == true)
                         const Text('Demo booking'),
                     ],
@@ -291,12 +324,12 @@ class _BookingDetailScreenState extends State<BookingDetailScreen>
             );
           },
         ),
-        if (status == 'pending' || status == 'accepted')
+        if (status == 'pending' || openSession)
           Padding(
             padding: const EdgeInsets.only(bottom: 12),
             child: BookingLocationStatus(booking: _booking),
           ),
-        if (status == 'accepted') ...[
+        if (openSession) ...[
           Text(
             'Test payment · ${statusLabel(payment)}',
             style: const TextStyle(fontWeight: FontWeight.bold),
@@ -331,7 +364,7 @@ class _BookingDetailScreenState extends State<BookingDetailScreen>
           ],
           if (payment == 'paid') _sessionControls(start, end),
         ],
-        if (status == 'accepted' || status == 'completed') ...[
+        if (openSession || status == 'completed') ...[
           const SizedBox(height: 8),
           FutureBuilder(
             future: _demo,
@@ -362,32 +395,9 @@ class _BookingDetailScreenState extends State<BookingDetailScreen>
             ),
           ),
         ],
-        if (status == 'completed') ...[
-          StreamBuilder(
-            stream: _session,
-            builder: (context, snapshot) {
-              final session = snapshot.data?.firstOrNull;
-              if (session == null) return const SizedBox.shrink();
-              final actualStart = DateTime.parse(
-                session['started_at'] as String,
-              );
-              final actualEnd = DateTime.tryParse(
-                session['ended_at'] as String? ?? '',
-              );
-              return TravelerCard(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Text('Started ${_schedule(actualStart)}'),
-                    if (actualEnd != null)
-                      Text('Ended ${_schedule(actualEnd)}'),
-                  ],
-                ),
-              );
-            },
-          ),
+        if (status == 'completed')
           TravelerButton(
-            'Rating and review',
+            'Rate and Review',
             () => _open(
               ReviewScreen(
                 repository: widget.repository,
@@ -396,21 +406,7 @@ class _BookingDetailScreenState extends State<BookingDetailScreen>
               ),
             ),
           ),
-        ],
-        if ((status == 'pending' || status == 'accepted') &&
-            (payment == 'unpaid' ||
-                payment == 'cancelled' ||
-                payment == 'failed'))
-          TextButton(
-            onPressed: _busy
-                ? null
-                : () => _confirm(
-                    'Cancel this booking?',
-                    'Cancel booking',
-                    'cancel_booking',
-                  ),
-            child: const Text('Cancel booking'),
-          ),
+        if (status == 'accepted') cancelAction,
       ];
       if (status == 'pending' || status == 'declined') {
         return BookingStatusView(
@@ -418,6 +414,7 @@ class _BookingDetailScreenState extends State<BookingDetailScreen>
           amigo: widget.amigo,
           repository: widget.repository,
           details: details,
+          trailingAction: status == 'pending' ? cancelAction : null,
           onFindAmigo: widget.onFindAmigo ?? () => Navigator.maybePop(context),
           onRetry: snapshot.hasError
               ? () => setState(() => _updates = widget.repository.watch(_id))
@@ -437,6 +434,11 @@ class _BookingDetailScreenState extends State<BookingDetailScreen>
                 onRetry: () =>
                     setState(() => _updates = widget.repository.watch(_id)),
               ),
+            if (status == 'completed')
+              BookingResultMark(
+                key: ValueKey(_id),
+                asset: 'assets/figma/review_complete.png',
+              ),
             ...details,
           ],
         ),
@@ -451,8 +453,10 @@ class _BookingDetailScreenState extends State<BookingDetailScreen>
         return const Text('Session status is temporarily unavailable.');
       }
       if (!snapshot.hasData) return const LinearProgressIndicator();
-      final active = snapshot.data!.firstOrNull;
-      if (active == null) {
+      final startedAt =
+          snapshot.data!.firstOrNull?['started_at'] as String? ??
+          _booking['session_started_at'] as String?;
+      if (startedAt == null) {
         final available =
             !_now.isBefore(start.subtract(const Duration(minutes: 15))) &&
             _now.isBefore(end);
@@ -485,9 +489,7 @@ class _BookingDetailScreenState extends State<BookingDetailScreen>
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text(
-              'Started ${_schedule(DateTime.parse(active['started_at'] as String))}',
-            ),
+            Text('Started ${_schedule(DateTime.parse(startedAt))}'),
             Text(
               seconds > 0
                   ? '${minutes}m ${(seconds % 60).toString().padLeft(2, '0')}s until goodbye'

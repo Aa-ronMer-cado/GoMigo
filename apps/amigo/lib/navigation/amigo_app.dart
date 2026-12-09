@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:gomigo_shared_widgets/booking_chat_presence.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:gomigo_design_system/gomigo_design_system.dart';
 import 'package:gomigo_shared_widgets/meetup.dart';
@@ -105,10 +106,13 @@ class _GoMigoAmigoAppState extends State<GoMigoAmigoApp> {
       theme: goMigoTheme(),
       builder: (_, child) => client == null || user == null
           ? child!
-          : BookingLocationScope(
+          : BookingPresencePublisher(
               client: client,
-              amigoView: true,
-              child: child!,
+              child: BookingLocationScope(
+                client: client,
+                amigoView: true,
+                child: child!,
+              ),
             ),
       home: client == null || user == null
           ? _guest(client)
@@ -373,6 +377,7 @@ class _AmigoWorkspaceState extends State<_AmigoWorkspace> {
         repository: _bookings,
         amigoName: _name,
         onOpenBooking: _details,
+        onOpenMap: _meetup,
         onViewAll: () => _tabTo(1),
         onOpenEarnings: () => _tabTo(3),
         onOpenMessages: _messages,

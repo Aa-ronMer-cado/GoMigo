@@ -204,7 +204,7 @@ class _TransactionTile extends StatelessWidget {
             ),
           ),
           const SizedBox(width: 5),
-          Flexible(
+          Expanded(
             child: Text(
               bookingPesos(
                 transaction.withdrawal

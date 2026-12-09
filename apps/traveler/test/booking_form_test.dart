@@ -33,6 +33,45 @@ class _Bookings extends BookingRepository {
 }
 
 void main() {
+  testWidgets('request fields stay aligned above a narrow phone keyboard', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(320, 640);
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: goMigoTheme(),
+        home: BookingFormScreen(
+          repository: _Bookings(),
+          amigo: const {
+            'id': 'amigo',
+            'display_name': 'Local companion with a longer name',
+            'rate_centavos': 25000,
+          },
+          bottomNavigationBar: const SizedBox(
+            height: 50,
+            child: Text('App navigation'),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final date = find.text('Trip date · Philippine time');
+    final pin = find.text('Pin Location');
+    expect(tester.getTopLeft(date).dx, tester.getTopLeft(pin).dx);
+    final notes = find.byType(TextField);
+    await tester.ensureVisible(notes);
+    await tester.tap(notes);
+    tester.view.viewInsets = const FakeViewPadding(bottom: 270);
+    await tester.pumpAndSettle();
+    expect(find.text('App navigation'), findsNothing);
+    await tester.enterText(notes, 'Coffee near the plaza.');
+    await tester.pumpAndSettle();
+    expect(notes.hitTestable(), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('Traveler can request a priced trip without location consent', (
     tester,
   ) async {
@@ -114,17 +153,58 @@ void main() {
     await tester.tap(find.text('Pin Location'));
     await tester.pump();
     await tester.pump(const Duration(seconds: 1));
-    expect(find.text('Meeting place'), findsOneWidget);
-    await tester.enterText(find.byType(TextField).last, 'Museum entrance');
-    await tester.testTextInput.receiveAction(TextInputAction.done);
+    final landmark = find.widgetWithText(
+      TextField,
+      'Meetup landmark (required)',
+    );
+    expect(tester.widget<TextField>(landmark).enabled, isFalse);
+    expect(
+      tester
+          .widget<FilledButton>(
+            find.widgetWithText(FilledButton, 'Save location'),
+          )
+          .onPressed,
+      isNull,
+    );
     await tester.tap(find.byType(FlutterMap));
+    await tester.pump(const Duration(milliseconds: 350));
+    expect(tester.widget<TextField>(landmark).enabled, isTrue);
+    LatLng markerPoint() => tester
+        .widget<MarkerLayer>(find.byType(MarkerLayer))
+        .markers
+        .first
+        .point;
+    final originalPin = markerPoint();
+    await tester.timedDrag(
+      find.byTooltip('Meetup pin'),
+      const Offset(55, 0),
+      const Duration(milliseconds: 300),
+    );
+    await tester.pump();
+    final selectedPin = markerPoint();
+    expect(selectedPin.longitude, greaterThan(originalPin.longitude));
+    await tester.enterText(landmark, '   ');
+    final save = find.text('Save location');
+    await tester.ensureVisible(save);
+    await tester.tap(save);
+    await tester.pump();
+    expect(
+      find.text('Enter a landmark so your Amigo can find you.'),
+      findsOneWidget,
+    );
+    expect(tester.widget<TextField>(landmark).focusNode!.hasFocus, isTrue);
+    expect(find.byTooltip('Meetup pin'), findsOneWidget);
+    expect(markerPoint(), selectedPin);
+    await tester.enterText(landmark, '  Museum entrance  ');
     await tester.pump(const Duration(seconds: 1));
-    await tester.tap(find.text('Use this meeting point'));
+    await tester.ensureVisible(save);
+    await tester.tap(save);
     await tester.pumpAndSettle();
     expect(find.text('Museum entrance'), findsOneWidget);
     await tester.tap(find.text('Let’s Go Migo!'));
     await tester.pumpAndSettle();
     expect(result?['meeting_label'], 'Museum entrance');
+    expect(tester.takeException(), isNull);
     expect(find.text('Book'), findsOneWidget);
   });
 }

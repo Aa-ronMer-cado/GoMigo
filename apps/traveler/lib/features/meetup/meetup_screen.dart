@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:gomigo_shared_widgets/booking_lifecycle.dart';
 import 'package:gomigo_shared_widgets/meetup.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -199,14 +200,17 @@ class _ArrivalDetails extends StatelessWidget {
                         color: travelerInk,
                       ),
                     ),
-                    const Row(
+                    Row(
                       children: [
-                        TravelerAsset('meetup_status', size: 6),
-                        SizedBox(width: 5),
+                        const TravelerAsset('meetup_status', size: 6),
+                        const SizedBox(width: 5),
                         Flexible(
-                          child: Text(
-                            'Accepted meetup',
-                            style: TextStyle(fontSize: 12),
+                          child: Semantics(
+                            liveRegion: true,
+                            child: Text(
+                              statusLabel(bookingLifecycleStatus(booking)),
+                              style: const TextStyle(fontSize: 12),
+                            ),
                           ),
                         ),
                       ],

@@ -37,7 +37,7 @@ Add `-d chrome` for web. Build and run on a phone to exercise the native camera 
 
 ## Run Amigo
 
-Give `apps/amigo` its own ignored `.env.demo.json` with the same GoMigo URL and publishable key as Traveler. The hosted GoMigo project has the discovery coordinates and Amigo migrations applied. The repository migration filenames match the hosted history. Apply the repository migrations in order when setting up another authorized environment. [Supabase migration guide](https://supabase.com/docs/guides/deployment/database-migrations)
+Give `apps/amigo` its own ignored `.env.demo.json` with the same GoMigo URL and publishable key as Traveler. Apply the repository migrations in order when setting up another authorized environment. Apply the booking session lifecycle and open-booking limit migrations before distributing builds that use the updated dashboards. [Supabase migration guide](https://supabase.com/docs/guides/deployment/database-migrations)
 
 Use an email address that can receive the project’s confirmation mail.
 
@@ -99,7 +99,9 @@ Existing Maya checkouts remain available for reconciliation. New Maya checkouts 
 
 ## Demo rules and verification
 
-The demo prorates the configured hourly rate by the minute, uses a zero service fee, and accepts durations from one minute to eight hours. Participants can start a paid and accepted session from 15 minutes before its start through the scheduled end. Either participant can complete an active session. Paid demo bookings require a separate refund decision before cancellation can be offered.
+The demo prorates the configured hourly rate by the minute, uses a zero service fee, and accepts durations from one minute to eight hours. Participants can manually start a paid and accepted session from 15 minutes before its start until the scheduled end, including while on the way to the meetup. Either participant can complete an active session.
+
+Travelers can open pending, declined, accepted, and active bookings from the Booking updates bell on Home. The Amigo dashboard shows accepted and active sessions, and its pinned tracker opens the meetup map and can estimate walking time from a fresh shared position to the meeting point. Each Traveler can have one pending or accepted booking at a time. Completed and cancelled bookings appear in Booking History under All, Completed, or Cancelled. Either participant can cancel a pending or accepted booking before the session starts. An open test checkout must be closed first. Paid demo bookings require a separate refund decision.
 
 To exercise the database locally, start Supabase from the repository root with the CLI and Docker, then run `supabase test db`. Run the Node tests from the repository root.
 
